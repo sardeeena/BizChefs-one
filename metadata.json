@@ -1,0 +1,6 @@
+{
+  "name": "BizChefs One",
+  "description": "AI-powered personal and multi-business operating system for managing operations, AI agents, communications, and automations.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,309 @@
+package com.example.data.local
+
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+import com.example.domain.model.*
+
+@Entity(tableName = "businesses")
+data class BusinessEntity(
+    @PrimaryKey val id: String,
+    val ownerId: String,
+    val name: String,
+    val industry: String,
+    val currency: String,
+    val description: String,
+    val active: Boolean,
+    val createdAt: Long
+)
+
+@Entity(tableName = "business_members")
+data class BusinessMemberEntity(
+    @PrimaryKey val id: String,
+    val businessId: String,
+    val fullName: String,
+    val email: String,
+    val role: String,
+    val canApproveAgentActions: Boolean,
+    val addedAt: Long
+)
+
+@Entity(tableName = "ai_agents")
+data class AiAgentEntity(
+    @PrimaryKey val id: String,
+    val ownerId: String,
+    val businessId: String?,
+    val name: String,
+    val role: String,
+    val responsibilities: String,
+    val permissionsCsv: String,
+    val requireOwnerApproval: Boolean,
+    val status: String,
+    val lastActiveAt: Long?,
+    val createdAt: Long
+)
+
+@Entity(tableName = "business_tasks")
+data class BusinessTaskEntity(
+    @PrimaryKey val id: String,
+    val businessId: String?,
+    val assignedAgentId: String?,
+    val title: String,
+    val notes: String,
+    val status: String,
+    val priority: String,
+    val dueAt: Long,
+    val createdAt: Long
+)
+
+@Entity(tableName = "approval_requests")
+data class ApprovalRequestEntity(
+    @PrimaryKey val id: String,
+    val businessId: String?,
+    val agentId: String,
+    val agentName: String,
+    val actionType: String,
+    val summary: String,
+    val payloadJson: String,
+    val status: String,
+    val createdAt: Long,
+    val resolvedAt: Long?
+)
+
+@Entity(tableName = "financial_records")
+data class FinancialRecordEntity(
+    @PrimaryKey val id: String,
+    val businessId: String,
+    val entryType: String,
+    val title: String,
+    val amountCents: Long,
+    val currency: String,
+    val verifiedSource: String,
+    val recordedAt: Long
+)
+
+@Entity(tableName = "notifications")
+data class NotificationEntity(
+    @PrimaryKey val id: String,
+    val businessId: String?,
+    val title: String,
+    val body: String,
+    val severity: String,
+    val isRead: Boolean,
+    val createdAt: Long
+)
+
+@Entity(tableName = "audit_events")
+data class AuditEventEntity(
+    @PrimaryKey val id: String,
+    val actorId: String,
+    val actorRole: String,
+    val businessId: String?,
+    val action: String,
+    val outcome: String,
+    val details: String,
+    val timestamp: Long
+)
+
+@Entity(tableName = "automation_rules")
+data class AutomationRuleEntity(
+    @PrimaryKey val id: String,
+    val businessId: String?,
+    val name: String,
+    val trigger: String,
+    val conditionText: String,
+    val action: String,
+    val requireApproval: Boolean,
+    val enabled: Boolean,
+    val lastRunAt: Long?,
+    val createdAt: Long
+)
+
+@Entity(tableName = "automation_logs")
+data class AutomationLogEntity(
+    @PrimaryKey val id: String,
+    val ruleId: String,
+    val ruleName: String,
+    val businessId: String?,
+    val succeeded: Boolean,
+    val message: String,
+    val timestamp: Long
+)
+
+@Entity(tableName = "channel_configs")
+data class ChannelConfigEntity(
+    @PrimaryKey val channelName: String,
+    val configuredAccount: String,
+    val connected: Boolean,
+    val updatedAt: Long
+)
+
+@Entity(tableName = "assistant_messages")
+data class AssistantMessageEntity(
+    @PrimaryKey val id: String,
+    val conversationKey: String,
+    val sender: String,
+    val agentId: String?,
+    val agentName: String,
+    val businessId: String?,
+    val text: String,
+    val kind: String,
+    val proposedToolName: String?,
+    val proposedToolPayload: String?,
+    val approvalId: String?,
+    val actionResolved: Boolean,
+    val createdAt: Long
+)
+
+// Mappers
+fun BusinessEntity.toDomain() = Business(id, ownerId, name, industry, currency, description, active, createdAt)
+fun Business.toEntity() = BusinessEntity(id, ownerId, name, industry, currency, description, active, createdAt)
+
+fun BusinessMemberEntity.toDomain() = BusinessMember(
+    id = id,
+    businessId = businessId,
+    fullName = fullName,
+    email = email,
+    role = UserRole.entries.firstOrNull { it.name == role } ?: UserRole.OPERATOR,
+    canApproveAgentActions = canApproveAgentActions,
+    addedAt = addedAt
+)
+fun BusinessMember.toEntity() = BusinessMemberEntity(id, businessId, fullName, email, role.name, canApproveAgentActions, addedAt)
+
+fun AiAgentEntity.toDomain() = AiAgent(
+    id = id,
+    ownerId = ownerId,
+    businessId = businessId,
+    name = name,
+    role = AgentRole.entries.firstOrNull { it.name == role } ?: AgentRole.PERSONAL_ASSISTANT,
+    responsibilities = responsibilities,
+    permissions = permissionsCsv.split(",")
+        .mapNotNull { token -> AgentPermission.entries.firstOrNull { it.name == token.trim() } }
+        .toSet(),
+    requireOwnerApproval = requireOwnerApproval,
+    status = AgentStatus.entries.firstOrNull { it.name == status } ?: AgentStatus.ACTIVE,
+    lastActiveAt = lastActiveAt,
+    createdAt = createdAt
+)
+fun AiAgent.toEntity() = AiAgentEntity(
+    id = id,
+    ownerId = ownerId,
+    businessId = businessId,
+    name = name,
+    role = role.name,
+    responsibilities = responsibilities,
+    permissionsCsv = permissions.joinToString(",") { it.name },
+    requireOwnerApproval = requireOwnerApproval,
+    status = status.name,
+    lastActiveAt = lastActiveAt,
+    createdAt = createdAt
+)
+
+fun BusinessTaskEntity.toDomain() = BusinessTask(
+    id = id,
+    businessId = businessId,
+    assignedAgentId = assignedAgentId,
+    title = title,
+    notes = notes,
+    status = TaskStatus.entries.firstOrNull { it.name == status } ?: TaskStatus.PENDING,
+    priority = TaskPriority.entries.firstOrNull { it.name == priority } ?: TaskPriority.MEDIUM,
+    dueAt = dueAt,
+    createdAt = createdAt
+)
+fun BusinessTask.toEntity() = BusinessTaskEntity(id, businessId, assignedAgentId, title, notes, status.name, priority.name, dueAt, createdAt)
+
+fun ApprovalRequestEntity.toDomain() = ApprovalRequest(
+    id = id,
+    businessId = businessId,
+    agentId = agentId,
+    agentName = agentName,
+    actionType = actionType,
+    summary = summary,
+    payloadJson = payloadJson,
+    status = ApprovalStatus.entries.firstOrNull { it.name == status } ?: ApprovalStatus.PENDING,
+    createdAt = createdAt,
+    resolvedAt = resolvedAt
+)
+fun ApprovalRequest.toEntity() = ApprovalRequestEntity(id, businessId, agentId, agentName, actionType, summary, payloadJson, status.name, createdAt, resolvedAt)
+
+fun FinancialRecordEntity.toDomain() = FinancialRecord(
+    id = id,
+    businessId = businessId,
+    entryType = LedgerEntryType.entries.firstOrNull { it.name == entryType } ?: LedgerEntryType.REVENUE,
+    title = title,
+    amountCents = amountCents,
+    currency = currency,
+    verifiedSource = verifiedSource,
+    recordedAt = recordedAt
+)
+fun FinancialRecord.toEntity() = FinancialRecordEntity(id, businessId, entryType.name, title, amountCents, currency, verifiedSource, recordedAt)
+
+fun NotificationEntity.toDomain() = NotificationItem(
+    id = id,
+    businessId = businessId,
+    title = title,
+    body = body,
+    severity = NotificationSeverity.entries.firstOrNull { it.name == severity } ?: NotificationSeverity.INFO,
+    isRead = isRead,
+    createdAt = createdAt
+)
+fun NotificationItem.toEntity() = NotificationEntity(id, businessId, title, body, severity.name, isRead, createdAt)
+
+fun AuditEventEntity.toDomain() = AuditEvent(
+    id = id,
+    actorId = actorId,
+    actorRole = UserRole.entries.firstOrNull { it.name == actorRole } ?: UserRole.OWNER,
+    businessId = businessId,
+    action = action,
+    outcome = outcome,
+    details = details,
+    timestamp = timestamp
+)
+fun AuditEvent.toEntity() = AuditEventEntity(id, actorId, actorRole.name, businessId, action, outcome, details, timestamp)
+
+fun AutomationRuleEntity.toDomain() = AutomationRule(
+    id = id,
+    businessId = businessId,
+    name = name,
+    trigger = AutomationTrigger.entries.firstOrNull { it.name == trigger } ?: AutomationTrigger.MANUAL_DISPATCH,
+    conditionText = conditionText,
+    action = AutomationAction.entries.firstOrNull { it.name == action } ?: AutomationAction.GENERATE_BRIEFING,
+    requireApproval = requireApproval,
+    enabled = enabled,
+    lastRunAt = lastRunAt,
+    createdAt = createdAt
+)
+fun AutomationRule.toEntity() = AutomationRuleEntity(id, businessId, name, trigger.name, conditionText, action.name, requireApproval, enabled, lastRunAt, createdAt)
+
+fun AutomationLogEntity.toDomain() = AutomationLog(id, ruleId, ruleName, businessId, succeeded, message, timestamp)
+fun AutomationLog.toEntity() = AutomationLogEntity(id, ruleId, ruleName, businessId, succeeded, message, timestamp)
+
+fun AssistantMessageEntity.toDomain() = AssistantMessage(
+    id = id,
+    conversationKey = conversationKey,
+    sender = MessageSender.entries.firstOrNull { it.name == sender } ?: MessageSender.USER,
+    agentId = agentId,
+    agentName = agentName,
+    businessId = businessId,
+    text = text,
+    kind = AssistantResponseKind.entries.firstOrNull { it.name == kind } ?: AssistantResponseKind.ANSWER,
+    proposedToolName = proposedToolName,
+    proposedToolPayload = proposedToolPayload,
+    approvalId = approvalId,
+    actionResolved = actionResolved,
+    createdAt = createdAt
+)
+fun AssistantMessage.toEntity() = AssistantMessageEntity(
+    id = id,
+    conversationKey = conversationKey,
+    sender = sender.name,
+    agentId = agentId,
+    agentName = agentName,
+    businessId = businessId,
+    text = text,
+    kind = kind.name,
+    proposedToolName = proposedToolName,
+    proposedToolPayload = proposedToolPayload,
+    approvalId = approvalId,
+    actionResolved = actionResolved,
+    createdAt = createdAt
+)

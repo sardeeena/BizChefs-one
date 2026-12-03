@@ -1,0 +1,215 @@
+package com.example.ui.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.ai.AiRepository
+import com.example.data.ai.AiRequestContext
+import com.example.data.ai.PlaceholderAiRepository
+import com.example.data.repository.BizChefsRepository
+import com.example.data.voice.VoiceAndSpeechController
+import com.example.data.voice.VoiceUiState
+import com.example.domain.model.*
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+import java.util.UUID
+
+data class AssistantUiState(
+    val selectedAgent: AiAgent? = null,
+    val availableAgents: List<AiAgent> = emptyList(),
+    val messages: List<AssistantMessage> = emptyList(),
+    val isThinking: Boolean = false,
+    val isLiveCloudModel: Boolean = false,
+    val providerLabel: String = "",
+    val ttsEnabled: Boolean = false,
+    val language: AppLanguage = AppLanguage.ENGLISH,
+    val voiceState: VoiceUiState = VoiceUiState(),
+    val errorBanner: String? = null
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class AssistantViewModel(
+    private val repository: BizChefsRepository,
+    private val aiRepository: AiRepository,
+    private val voiceController: VoiceAndSpeechController
+) : ViewModel() {
+
+    private val _selectedAgentId = MutableStateFlow<String?>(null)
+    private val _isThinking = MutableStateFlow(false)
+    private val _errorBanner = MutableStateFlow<String?>(null)
+
+    private val selectedAgentFlow: Flow<AiAgent?> = combine(
+        repository.agentsFlow,
+        _selectedAgentId
+    ) { agents, chosenId ->
+        agents.firstOrNull { it.id == chosenId }
+            ?: agents.firstOrNull { it.isPersonalOperator }
+            ?: agents.firstOrNull()
+    }
+
+    private val messagesFlow: Flow<List<AssistantMessage>> = selectedAgentFlow.flatMapLatest { agent ->
+        if (agent == null) flowOf(emptyList())
+        else repository.observeConversation(PlaceholderAiRepository.conversationKeyFor(agent))
+    }
+
+    val uiState: StateFlow<AssistantUiState> = combine(
+        selectedAgentFlow,
+        repository.agentsFlow,
+        messagesFlow,
+        _isThinking,
+        repository.sessionFlow
+    ) { selected, agents, msgs, thinking, session ->
+        AssistantUiState(
+            selectedAgent = selected,
+            availableAgents = agents,
+            messages = msgs,
+            isThinking = thinking,
+            isLiveCloudModel = aiRepository.isLiveCloudModel,
+            providerLabel = aiRepository.providerLabel,
+            ttsEnabled = session.ttsEnabled,
+            language = session.language
+        )
+    }.combine(voiceController.state) { base, voice ->
+        base.copy(voiceState = voice)
+    }.combine(_errorBanner) { base, err ->
+        base.copy(errorBanner = err)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = AssistantUiState(
+            isLiveCloudModel = aiRepository.isLiveCloudModel,
+            providerLabel = aiRepository.providerLabel
+        )
+    )
+
+    fun selectAgent(agentId: String) {
+        _selectedAgentId.value = agentId
+    }
+
+    fun clearError() {
+        _errorBanner.value = null
+    }
+
+    fun toggleTts(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setTtsEnabled(enabled)
+            if (!enabled) voiceController.stopSpeaking()
+        }
+    }
+
+    fun speakMessage(text: String) {
+        voiceController.speak(text, uiState.value.language)
+    }
+
+    fun sendDirective(rawText: String) {
+        val text = rawText.trim()
+        if (text.isEmpty()) return
+        val agent = uiState.value.selectedAgent ?: run {
+            _errorBanner.value = "No AI operator is available."
+            return
+        }
+
+        viewModelScope.launch {
+            _errorBanner.value = null
+            val convKey = PlaceholderAiRepository.conversationKeyFor(agent)
+            val userMsg = AssistantMessage(
+                id = "msg_${UUID.randomUUID().toString().take(8)}",
+                conversationKey = convKey,
+                sender = MessageSender.USER,
+                agentId = agent.id,
+                agentName = agent.name,
+                businessId = agent.businessId,
+                text = text,
+                kind = AssistantResponseKind.ANSWER,
+                createdAt = System.currentTimeMillis()
+            )
+            repository.saveAssistantMessage(userMsg)
+
+            _isThinking.value = true
+            try {
+                val businesses = repository.businessesFlow.first()
+                val tasks = repository.tasksFlow.first()
+                val approvals = repository.approvalsFlow.first()
+                val session = repository.sessionFlow.first()
+                val activeBiz = session.selectedBusinessId?.let { id -> businesses.firstOrNull { it.id == id } }
+
+                val scopedOpenTasks = if (agent.businessId != null) {
+                    tasks.count { it.businessId == agent.businessId && it.status != TaskStatus.COMPLETED }
+                } else {
+                    tasks.count { it.status != TaskStatus.COMPLETED }
+                }
+
+                val scopedPendingApprovals = if (agent.businessId != null) {
+                    approvals.count { it.businessId == agent.businessId && it.status == ApprovalStatus.PENDING }
+                } else {
+                    approvals.count { it.status == ApprovalStatus.PENDING }
+                }
+
+                val reply = aiRepository.processDirective(
+                    AiRequestContext(
+                        prompt = text,
+                        agent = agent,
+                        activeBusiness = activeBiz,
+                        allBusinesses = businesses,
+                        openTaskCount = scopedOpenTasks,
+                        pendingApprovalCount = scopedPendingApprovals,
+                        language = session.language
+                    )
+                )
+                repository.saveAssistantMessage(reply)
+
+                if (session.ttsEnabled) {
+                    voiceController.speak(reply.text, session.language)
+                }
+            } catch (e: Exception) {
+                _errorBanner.value = e.message ?: "Failed to process AI directive."
+            } finally {
+                _isThinking.value = false
+            }
+        }
+    }
+
+    fun confirmPreparedAction(message: AssistantMessage) {
+        val agent = uiState.value.availableAgents.firstOrNull { it.id == message.agentId }
+            ?: uiState.value.selectedAgent
+            ?: return
+        viewModelScope.launch {
+            _isThinking.value = true
+            try {
+                val businesses = repository.businessesFlow.first()
+                val session = repository.sessionFlow.first()
+                val activeBiz = session.selectedBusinessId?.let { id -> businesses.firstOrNull { it.id == id } }
+                val outcome = aiRepository.executePreparedTool(message, agent, activeBiz)
+                repository.saveAssistantMessage(outcome)
+            } finally {
+                _isThinking.value = false
+            }
+        }
+    }
+
+    fun declinePreparedAction(message: AssistantMessage) {
+        viewModelScope.launch {
+            repository.markAssistantActionResolved(message.id)
+        }
+    }
+
+    fun startVoiceInput() {
+        val lang = uiState.value.language
+        voiceController.startListening(
+            language = lang,
+            onResultText = { spoken -> sendDirective(spoken) },
+            onErrorMsg = { err -> _errorBanner.value = err }
+        )
+    }
+
+    fun stopVoiceInput() {
+        voiceController.stopListening()
+    }
+
+    fun clearConversation() {
+        val agent = uiState.value.selectedAgent ?: return
+        viewModelScope.launch {
+            repository.clearConversation(PlaceholderAiRepository.conversationKeyFor(agent))
+        }
+    }
+}

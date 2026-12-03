@@ -1,0 +1,153 @@
+<resources>
+    <string name="app_name">BizChefs One</string>
+    <string name="brand_name">بيز شيفس</string>
+    <string name="brand_tagline">ذكاؤك الاصطناعي. هاتفك. عالمك بالكامل.</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">الرئيسية</string>
+    <string name="nav_assistant">المساعد</string>
+    <string name="nav_businesses">الأعمال</string>
+    <string name="nav_comms">التواصل</string>
+    <string name="nav_automation">الأتمتة</string>
+    <string name="nav_more">المزيد</string>
+
+    <!-- Auth & Onboarding -->
+    <string name="auth_title">دخول المالك التنفيذي</string>
+    <string name="auth_subtitle">أنشئ مساحة عمل المالك المشفرة محلياً. يمكن ربط المزامنة السحابية وتسجيل دخول Google لاحقاً عند تفعيل Firebase.</string>
+    <string name="auth_owner_name_label">الاسم الكامل للمالك</string>
+    <string name="auth_owner_email_label">البريد الإلكتروني للعمل (اختياري)</string>
+    <string name="auth_pin_label">رمز الخزنة السري (4–8 أرقام)</string>
+    <string name="auth_create_owner_cta">تهيئة مساحة عمل المالك</string>
+    <string name="auth_unlock_cta">فتح مساحة العمل</string>
+    <string name="auth_unlock_subtitle">تحقق من رمز المالك للوصول إلى عمليات الشركات ووكلاء الذكاء الاصطناعي.</string>
+    <string name="auth_pin_error">رمز غير صحيح. تأكد من رمز المالك المكون من 4–8 أرقام.</string>
+    <string name="auth_cloud_notice">الخزنة المحلية نشطة • لم يتم تفعيل Firebase السحابي بعد</string>
+    <string name="auth_sign_out">قفل وإنهاء الجلسة</string>
+
+    <!-- Home Dashboard -->
+    <string name="home_welcome_prefix">الموجز التنفيذي</string>
+    <string name="home_all_businesses">جميع الشركات</string>
+    <string name="home_ai_shortcut_title">المشغل الشخصي للذكاء الاصطناعي</string>
+    <string name="home_ai_shortcut_desc">تنفيذ المهام والموجزات والموافقات عبر الشركات</string>
+    <string name="home_open_assistant">فتح المشغل</string>
+    <string name="home_section_overview">نظرة عامة على المحفظة</string>
+    <string name="home_section_quick_actions">إجراءات سريعة</string>
+    <string name="home_section_tasks">مهام اليوم</string>
+    <string name="home_section_approvals">موافقات معلقة</string>
+    <string name="home_section_notifications">تنبيهات مهمة</string>
+    <string name="home_section_performance">أداء الأعمال</string>
+    <string name="home_section_activity">النشاط الأخير</string>
+    <string name="home_empty_businesses">لا توجد شركات مسجلة بعد. أنشئ شركتك الأولى لعزل البيانات والموظفين والوكلاء.</string>
+    <string name="home_empty_tasks">لا توجد مهام مجدولة لليوم.</string>
+    <string name="home_empty_approvals">لا توجد موافقات معلقة. ستظهر هنا الإجراءات الحساسة للوكلاء.</string>
+    <string name="home_empty_notifications">لا توجد تنبيهات تنفيذية غير مقروءة.</string>
+    <string name="home_empty_performance">لا توجد حسابات مالية متصلة أو دفاتر موثقة بعد. لا يتم اختلاق أي بيانات مالية.</string>
+    <string name="home_empty_activity">لا توجد عمليات مسجلة بعد.</string>
+    <string name="home_kpi_businesses">الشركات</string>
+    <string name="home_kpi_agents">الوكلاء النشطون</string>
+    <string name="home_kpi_tasks">المهام المفتوحة</string>
+    <string name="home_kpi_approvals">الموافقات</string>
+    <string name="action_new_business">شركة جديدة</string>
+    <string name="action_new_task">مهمة جديدة</string>
+    <string name="action_new_agent">وكيل جديد</string>
+    <string name="action_new_automation">أتمتة</string>
+    <string name="action_approve">موافقة</string>
+    <string name="action_reject">رفض</string>
+
+    <!-- AI Assistant -->
+    <string name="assistant_title">المشغل المركزي للذكاء الاصطناعي</string>
+    <string name="assistant_scope_personal">المشغل الشخصي (صلاحية المالك)</string>
+    <string name="assistant_scope_business">موظف ذكاء اصطناعي للشركة</string>
+    <string name="assistant_firebase_notice">وضع الذكاء التجريبي: فعّل Firebase AI Logic في AI Studio للربط بنماذج Gemini الحية واستدعاء الأدوات.</string>
+    <string name="assistant_thinking">جاري تحليل الطلب والصلاحيات…</string>
+    <string name="assistant_input_hint">أعطِ أمراً للمشغل أو اطرح سؤالاً…</string>
+    <string name="assistant_send">إرسال</string>
+    <string name="assistant_voice_start">إدخال صوتي</string>
+    <string name="assistant_voice_listening">جاري الاستماع…</string>
+    <string name="assistant_tts_on">الرد الصوتي مفعل</string>
+    <string name="assistant_tts_off">الرد الصوتي معطل</string>
+    <string name="assistant_speak">نطق</string>
+    <string name="assistant_clear">مسح</string>
+    <string name="assistant_empty_title">جاهز للتوجيهات التنفيذية</string>
+    <string name="assistant_empty_desc">بدّل بين المشغل الشخصي الخاص وموظفي الذكاء الاصطناعي المقيدين لكل شركة. يميز المساعد بين الإجابة وتجهيز الإجراء وتنفيذه وطلب الموافقة أو الإبلاغ عن الفشل.</string>
+    <string name="assistant_kind_answer">إجابة</string>
+    <string name="assistant_kind_prepared">إجراء جاهز</string>
+    <string name="assistant_kind_executed">تم التنفيذ</string>
+    <string name="assistant_kind_approval">يتطلب موافقة</string>
+    <string name="assistant_kind_failed">فشل الإجراء</string>
+    <string name="assistant_confirm_execute">تصريح وتنفيذ</string>
+    <string name="assistant_decline_action">إلغاء</string>
+    <string name="assistant_mic_denied">إذن الميكروفون مطلوب للإدخال الصوتي.</string>
+    <string name="assistant_speech_unavailable">التعرف على الصوت غير متاح على هذا الجهاز.</string>
+
+    <!-- Businesses & AI Employees -->
+    <string name="biz_title">محفظة الشركات</string>
+    <string name="biz_add">إنشاء شركة</string>
+    <string name="biz_name_hint">اسم الشركة</string>
+    <string name="biz_industry_hint">القطاع / المجال</string>
+    <string name="biz_currency_hint">العملة (مثل USD، AED، SAR)</string>
+    <string name="biz_desc_hint">النطاق التشغيلي</string>
+    <string name="biz_isolation_badge">عزل بيانات الشركات مفعّل</string>
+    <string name="biz_tab_overview">نظرة عامة</string>
+    <string name="biz_tab_agents">الوكلاء</string>
+    <string name="biz_tab_tasks">المهام</string>
+    <string name="biz_tab_finance">السجل المالي</string>
+    <string name="biz_tab_team">الفريق</string>
+    <string name="biz_tab_activity">السجل</string>
+    <string name="biz_add_member">إضافة عضو</string>
+    <string name="biz_add_record">تسجيل قيد مالي</string>
+    <string name="biz_empty_ledger">لا توجد قيود مالية موثقة لهذه الشركة. لم يتم ربط حسابات بنكية أو محاسبية حية بعد.</string>
+    <string name="biz_empty_team">المالك فقط لديه صلاحية الوصول لمساحة هذه الشركة.</string>
+
+    <!-- AI Employee Management -->
+    <string name="agent_title">موظفو الذكاء الاصطناعي</string>
+    <string name="agent_create">إنشاء وكيل ذكاء</string>
+    <string name="agent_name_hint">اسم الوكيل</string>
+    <string name="agent_role_label">التخصص</string>
+    <string name="agent_business_label">الشركة المخصصة</string>
+    <string name="agent_resp_hint">المسؤوليات والضوابط</string>
+    <string name="agent_approval_toggle">يتطلب موافقة المالك قبل التنفيذ</string>
+    <string name="agent_status_active">نشط</string>
+    <string name="agent_status_suspended">معلّق</string>
+    <string name="agent_suspend">تعليق</string>
+    <string name="agent_activate">تفعيل</string>
+    <string name="agent_empty">لم يتم إعداد موظفي ذكاء اصطناعي بعد. أنشئ وكلاء متخصصين بصلاحيات مقيدة لكل شركة.</string>
+
+    <!-- Communications -->
+    <string name="comms_title">مركز التواصل</string>
+    <string name="comms_subtitle">واجهات مزودي الخدمة لنظام أندرويد. لا يتم محاكاة إرسال الرسائل بدون قناة حقيقية.</string>
+    <string name="comms_status_connected">متصل</string>
+    <string name="comms_status_not_connected">غير متصل</string>
+    <string name="comms_status_permission">يتطلب إذناً</string>
+    <string name="comms_status_unimplemented">غير منفذ بعد</string>
+    <string name="comms_open_native">فتح التطبيق</string>
+    <string name="comms_configure">إعداد</string>
+
+    <!-- Automation -->
+    <string name="auto_title">مركز الأتمتة</string>
+    <string name="auto_create">إنشاء أتمتة</string>
+    <string name="auto_name_hint">عنوان الأتمتة</string>
+    <string name="auto_trigger_label">المُشغّل</string>
+    <string name="auto_condition_hint">الشرط (مثال: ساعات العمل)</string>
+    <string name="auto_action_label">الإجراء</string>
+    <string name="auto_require_approval">يتطلب موافقة المالك</string>
+    <string name="auto_tab_rules">القواعد</string>
+    <string name="auto_tab_history">سجل التنفيذ</string>
+    <string name="auto_tab_failures">الأعطال</string>
+    <string name="auto_empty_rules">لا توجد قواعد أتمتة مُعدة بعد.</string>
+    <string name="auto_empty_history">لم يتم تسجيل عمليات تنفيذ بعد.</string>
+    <string name="auto_empty_failures">لم يتم تسجيل أي إخفاقات للأتمتة.</string>
+    <string name="auto_run_dry">تحقق وجدولة</string>
+
+    <!-- More / Security / Settings -->
+    <string name="more_title">النظام والأمان</string>
+    <string name="more_profile">ملف المالك والجلسة</string>
+    <string name="more_language">اللغة / Language</string>
+    <string name="more_permissions">أذونات أندرويد والقدرات</string>
+    <string name="more_agents_hub">دليل موظفي الذكاء الاصطناعي</string>
+    <string name="more_audit_log">سجل التدقيق الأمني</string>
+    <string name="more_architecture">البنية والتكاملات</string>
+    <string name="common_save">حفظ</string>
+    <string name="common_cancel">إلغاء</string>
+    <string name="common_delete">حذف</string>
+</resources>
