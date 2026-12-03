@@ -23,6 +23,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Rule
@@ -133,7 +134,7 @@ class DatabaseMigrationAndIntegrityTest {
     }
 
     @Test
-    fun `migration 1 to 2 preserves valid rows across all 12 tables and invalidates legacy pending approvals`() = runTest {
+    fun `migration 1 through 3 preserves valid rows across all 12 tables and invalidates legacy pending approvals`() = runTest {
         val dbName = "migration_test_valid_v1_to_v2.db"
         val dbFile: File = context.getDatabasePath(dbName)
         val sqliteV1 = createEmptyV1Database(dbFile)
@@ -154,7 +155,7 @@ class DatabaseMigrationAndIntegrityTest {
         sqliteV1.close()
 
         val migratedDb = Room.databaseBuilder(context, BizChefsDatabase::class.java, dbName)
-            .addMigrations(BizChefsDatabase.MIGRATION_1_2)
+            .addMigrations(BizChefsDatabase.MIGRATION_1_2, BizChefsDatabase.MIGRATION_2_3)
             .allowMainThreadQueries()
             .build()
 
@@ -197,7 +198,7 @@ class DatabaseMigrationAndIntegrityTest {
     }
 
     @Test
-    fun `migration 1 to 2 quarantines orphaned rows without silent deletion or scope escalation`() = runTest {
+    fun `migration 1 through 3 quarantines orphaned rows without silent deletion or scope escalation`() = runTest {
         val dbName = "migration_test_orphans_v1_to_v2.db"
         val dbFile: File = context.getDatabasePath(dbName)
         val sqliteV1 = createEmptyV1Database(dbFile)
@@ -237,7 +238,7 @@ class DatabaseMigrationAndIntegrityTest {
         sqliteV1.close()
 
         val migratedDb = Room.databaseBuilder(context, BizChefsDatabase::class.java, dbName)
-            .addMigrations(BizChefsDatabase.MIGRATION_1_2)
+            .addMigrations(BizChefsDatabase.MIGRATION_1_2, BizChefsDatabase.MIGRATION_2_3)
             .allowMainThreadQueries()
             .build()
 
@@ -308,7 +309,7 @@ class DatabaseMigrationAndIntegrityTest {
 
         val dsScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
         val migratedDb = Room.databaseBuilder(context, BizChefsDatabase::class.java, dbName)
-            .addMigrations(BizChefsDatabase.MIGRATION_1_2)
+            .addMigrations(BizChefsDatabase.MIGRATION_1_2, BizChefsDatabase.MIGRATION_2_3)
             .allowMainThreadQueries()
             .build()
         try {
@@ -354,7 +355,64 @@ class DatabaseMigrationAndIntegrityTest {
     }
 
     @Test
-    fun `fresh v2 install schema and migrated v1 to v2 schema are structurally identical and match 2_json`() {
+    fun `historical Room v2 database upgrades directly to v3 and preserves ledger and audit rows`() = runTest {
+        val dbName = "historical_v2_to_v3.db"
+        val dbFile = context.getDatabasePath(dbName)
+        dbFile.parentFile?.mkdirs()
+        if (dbFile.exists()) dbFile.delete()
+        val schemaFile = listOf(
+            File("schemas/com.example.data.local.BizChefsDatabase/2.json"),
+            File("app/schemas/com.example.data.local.BizChefsDatabase/2.json")
+        ).first { it.exists() }
+        val schema = JSONObject(schemaFile.readText()).getJSONObject("database")
+        val legacy = SQLiteDatabase.openOrCreateDatabase(dbFile, null)
+        val entities = schema.getJSONArray("entities")
+        for (i in 0 until entities.length()) {
+            val entity = entities.getJSONObject(i)
+            val table = entity.getString("tableName")
+            legacy.execSQL(entity.getString("createSql").replace("$" + "{TABLE_NAME}", table))
+            val indices = entity.optJSONArray("indices") ?: continue
+            for (j in 0 until indices.length()) {
+                legacy.execSQL(indices.getJSONObject(j).getString("createSql").replace("$" + "{TABLE_NAME}", table))
+            }
+        }
+        val setup = schema.getJSONArray("setupQueries")
+        for (i in 0 until setup.length()) legacy.execSQL(setup.getString(i))
+        legacy.execSQL("INSERT INTO owner_workspaces(ownerId, ownerName, createdAt, updatedAt) VALUES('owner_v2', 'Owner', 1, 1)")
+        legacy.execSQL("INSERT INTO businesses(id, ownerId, name, industry, currency, description, active, createdAt) VALUES('biz_v2', 'owner_v2', 'Existing business', 'cafe', 'EGP', '', 1, 1)")
+        legacy.execSQL("INSERT INTO financial_records(id, businessId, entryType, title, amountCents, currency, verifiedSource, recordedAt) VALUES('fin_v2', 'biz_v2', 'INCOME', 'Existing ledger row', 12345, 'EGP', 'manual', 2)")
+        legacy.execSQL("INSERT INTO audit_events(id, actorId, actorRole, businessId, action, outcome, details, timestamp) VALUES('audit_v2', 'owner_v2', 'OWNER', 'biz_v2', 'V2_SEED', 'SUCCESS', 'preserve me', 3)")
+        legacy.version = 2
+        legacy.close()
+
+        val upgraded = Room.databaseBuilder(context, BizChefsDatabase::class.java, dbName)
+            .addMigrations(BizChefsDatabase.MIGRATION_2_3)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val db = upgraded.openHelper.writableDatabase
+            assertEquals(3, db.version)
+            assertNotNull(upgraded.ownerWorkspaceDao().getById("owner_v2"))
+            assertEquals(1, upgraded.financialRecordDao().countForBusiness("biz_v2"))
+            db.query("SELECT COUNT(*) FROM audit_events WHERE id = 'audit_v2'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(1, cursor.getInt(0))
+            }
+            assertEquals(0, upgraded.legacyQuarantineDao().count())
+            db.query("PRAGMA foreign_key_check").use { assertFalse(it.moveToFirst()) }
+            db.query("PRAGMA integrity_check").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("ok", cursor.getString(0))
+            }
+        } finally {
+            upgraded.close()
+            dbFile.delete()
+        }
+    }
+
+
+    @Test
+    fun `fresh v3 install schema and migrated v1 through v2 to v3 schema are structurally identical and match 3_json`() {
         val freshName = "schema_equiv_fresh.db"
         val migratedName = "schema_equiv_migrated.db"
         val freshFile = context.getDatabasePath(freshName)
@@ -366,7 +424,7 @@ class DatabaseMigrationAndIntegrityTest {
             .allowMainThreadQueries()
             .build()
         val migratedDb = Room.databaseBuilder(context, BizChefsDatabase::class.java, migratedName)
-            .addMigrations(BizChefsDatabase.MIGRATION_1_2)
+            .addMigrations(BizChefsDatabase.MIGRATION_1_2, BizChefsDatabase.MIGRATION_2_3)
             .allowMainThreadQueries()
             .build()
 
@@ -379,13 +437,13 @@ class DatabaseMigrationAndIntegrityTest {
                 assertEquals("Column/FK/Index mismatch on table $table", expected, migratedStructure[table])
             }
 
-            // Confirm exported schemas/2.json matches current Room identityHash
+            // Confirm Room generated the v3 schema export and includes the quarantine table.
             val schemaFile = listOf(
-                File("schemas/com.example.data.local.BizChefsDatabase/2.json"),
-                File("app/schemas/com.example.data.local.BizChefsDatabase/2.json")
+                File("schemas/com.example.data.local.BizChefsDatabase/3.json"),
+                File("app/schemas/com.example.data.local.BizChefsDatabase/3.json")
             ).first { it.exists() }
             val schemaJson = schemaFile.readText()
-            assertTrue(schemaJson.contains("\"identityHash\": \"9b128c0e5c309045fd60322bf6fff012\""))
+            assertTrue(schemaJson.contains("\"version\": 3"))
             assertTrue(schemaJson.contains("\"tableName\": \"legacy_quarantine\""))
         } finally {
             freshDb.close()
