@@ -1142,6 +1142,10 @@ class BizChefsRepository(
                     createdAt = now
                 )
 
+            if (dbMsg.agentId != agent.id) {
+                throw SecurityException("Prepared action agent identity mismatch.")
+            }
+
             val targetBizId = agent.businessId ?: dbMsg.businessId ?: activeBusiness?.id
 
             if (dbMsg.proposedToolName != "create_task") {
