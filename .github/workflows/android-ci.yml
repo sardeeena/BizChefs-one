@@ -21,15 +21,17 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 9.3.1
 
       - name: Compile Debug APK
-        run: ./gradlew :app:assembleDebug
+        run: gradle :app:assembleDebug
 
       - name: Run JVM, Security & Room Migration Tests
-        run: ./gradlew :app:testDebugUnitTest
+        run: gradle :app:testDebugUnitTest
 
       - name: Run Android Lint
-        run: ./gradlew :app:lintDebug
+        run: gradle :app:lintDebug
 
       - name: Upload Build & Test Reports
         if: always()
@@ -39,6 +41,7 @@ jobs:
           path: |
             app/build/reports/tests/testDebugUnitTest
             app/build/reports/lint-results-debug.html
+            app/schemas
 
   instrumented-android-test:
     runs-on: ubuntu-latest
@@ -69,4 +72,4 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
-          script: ./gradlew :app:connectedDebugAndroidTest
+          script: gradle :app:connectedDebugAndroidTest
