@@ -355,7 +355,7 @@ class DatabaseMigrationAndIntegrityTest {
     }
 
     @Test
-    fun `historical Room v2 database upgrades directly to v3 and preserves ledger and audit rows`() {
+    fun `historical Room v2 database upgrades directly to v3 and preserves ledger and audit rows`() = runTest {
         val dbName = "historical_v2_to_v3.db"
         val dbFile = context.getDatabasePath(dbName)
         dbFile.parentFile?.mkdirs()
