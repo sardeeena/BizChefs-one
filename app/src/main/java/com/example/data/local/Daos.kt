@@ -20,6 +20,9 @@ interface BusinessDao {
     @Query("SELECT * FROM businesses WHERE ownerId = :ownerId AND active = 1 ORDER BY createdAt DESC")
     fun observeBusinessesForOwner(ownerId: String): Flow<List<BusinessEntity>>
 
+    @Query("SELECT id FROM businesses WHERE ownerId = :ownerId")
+    fun observeAllBusinessIdsForOwner(ownerId: String): Flow<List<String>>
+
     @Query("SELECT * FROM businesses WHERE active = 1 ORDER BY createdAt DESC")
     fun observeBusinesses(): Flow<List<BusinessEntity>>
 
@@ -225,4 +228,22 @@ interface AssistantMessageDao {
 
     @Query("DELETE FROM assistant_messages WHERE conversationKey = :conversationKey")
     suspend fun clearConversation(conversationKey: String)
+}
+
+@Dao
+interface LegacyQuarantineDao {
+    @Query("SELECT * FROM legacy_quarantine ORDER BY quarantinedAt DESC, sourceTable ASC")
+    fun observeAll(): Flow<List<LegacyQuarantineEntity>>
+
+    @Query("SELECT * FROM legacy_quarantine WHERE sourceTable = :table ORDER BY quarantinedAt DESC")
+    suspend fun getForTable(table: String): List<LegacyQuarantineEntity>
+
+    @Query("SELECT COUNT(*) FROM legacy_quarantine WHERE sourceTable = :table AND resolution = 'QUARANTINED'")
+    suspend fun countQuarantinedForTable(table: String): Int
+
+    @Query("SELECT COUNT(*) FROM legacy_quarantine")
+    suspend fun count(): Int
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(entity: LegacyQuarantineEntity)
 }

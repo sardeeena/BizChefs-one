@@ -210,4 +210,28 @@ class OwnerSecurityHardeningTest {
         assertNull(rawPrefs[ownerEmailKey])
         assertNull(rawPrefs[legacyUnlockedKey])
     }
+
+    @Test
+    fun `progressive lockout escalates from 15s to 30s and AES-GCM rejects tampered ciphertext`() = runTest {
+        val sample = "{\"k\":\"secret\"}"
+        val encrypted = cryptoBox.encrypt(sample)
+        val tampered = encrypted.dropLast(2) + if (encrypted.endsWith("AA")) "BB" else "AA"
+        assertNull("Tampered GCM ciphertext must fail authentication tag check", cryptoBox.decrypt(tampered))
+
+        val vault = newVault()
+        vault.initializeOwner("Tariq", "", "4821".toCharArray()).getOrThrow()
+        vault.lockSession()
+
+        repeat(3) {
+            assertTrue(vault.unlockWithPin("0000".toCharArray()) is UnlockOutcome.InvalidPin)
+        }
+        val fourth = vault.unlockWithPin("0000".toCharArray()) as UnlockOutcome.InvalidPin
+        assertEquals(15_000L, fourth.lockoutAppliedMs)
+
+        // Advance past 15s cooldown -> next failure escalates to 30s
+        fakeEpochMs += 16_000L
+        fakeElapsedMs += 16_000L
+        val fifth = vault.unlockWithPin("0000".toCharArray()) as UnlockOutcome.InvalidPin
+        assertEquals(30_000L, fifth.lockoutAppliedMs)
+    }
 }

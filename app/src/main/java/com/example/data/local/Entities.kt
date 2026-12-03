@@ -376,7 +376,38 @@ data class AssistantMessageEntity(
     val createdAt: Long
 )
 
+@Entity(
+    tableName = "legacy_quarantine",
+    indices = [
+        Index(value = ["sourceTable", "sourceRowId"]),
+        Index(value = ["resolution"])
+    ]
+)
+data class LegacyQuarantineEntity(
+    @PrimaryKey val id: String,
+    val sourceTable: String,
+    val sourceRowId: String,
+    val missingParentTable: String,
+    val missingParentId: String?,
+    val resolution: String,
+    val reason: String,
+    val rawRowPayload: String,
+    val quarantinedAt: Long
+)
+
 // Mappers
+fun LegacyQuarantineEntity.toDomain() = LegacyQuarantineRecord(
+    id = id,
+    sourceTable = sourceTable,
+    sourceRowId = sourceRowId,
+    missingParentTable = missingParentTable,
+    missingParentId = missingParentId,
+    resolution = QuarantineResolution.entries.firstOrNull { it.name == resolution } ?: QuarantineResolution.QUARANTINED,
+    reason = reason,
+    rawRowPayload = rawRowPayload,
+    quarantinedAt = quarantinedAt
+)
+
 fun BusinessEntity.toDomain() = Business(id, ownerId, name, industry, currency, description, active, createdAt)
 fun Business.toEntity() = BusinessEntity(id, ownerId, name, industry, currency, description, active, createdAt)
 

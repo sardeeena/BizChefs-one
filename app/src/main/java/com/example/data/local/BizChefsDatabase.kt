@@ -21,7 +21,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AutomationRuleEntity::class,
         AutomationLogEntity::class,
         ChannelConfigEntity::class,
-        AssistantMessageEntity::class
+        AssistantMessageEntity::class,
+        LegacyQuarantineEntity::class
     ],
     version = 2,
     exportSchema = true
@@ -39,23 +40,48 @@ abstract class BizChefsDatabase : RoomDatabase() {
     abstract fun automationDao(): AutomationDao
     abstract fun channelConfigDao(): ChannelConfigDao
     abstract fun assistantMessageDao(): AssistantMessageDao
+    abstract fun legacyQuarantineDao(): LegacyQuarantineDao
 
     companion object {
         @Volatile
         private var INSTANCE: BizChefsDatabase? = null
 
         /**
-         * Non-destructive migration from Room v1 to v2:
-         * - Introduces owner_workspaces parent table and backfills existing owners.
-         * - Recreates tables with strict foreign key constraints and performance/uniqueness indexes.
-         * - Backfills new columns (approval actionId/payloadHash/expiresAt, automation maxRetries/idempotencyKey/outcome/attemptCount, assistant actionId/payloadHash).
-         * - Preserves 100% of existing user data without deleting or resetting the local database.
+         * Non-destructive, transaction-safe Room migration from v1 to v2:
+         * - Does NOT toggle PRAGMA foreign_keys inside Room's active migration transaction.
+         * - Rebuilds tables in strict parent-before-child topological order so every new FK references
+         *   an already-rebuilt parent table with matching primary keys and indexes.
+         * - Quarantines unrepairable orphan records verbatim in `legacy_quarantine` (zero silent drops,
+         *   no fabricated businesses/owners, and no promotion of orphaned business agents to global scope).
+         * - Records `REPAIRED_SET_NULL` snapshots in `legacy_quarantine` for nullable SET NULL relations
+         *   and appends orphaned context to repaired `audit_events`.
+         * - Invalidates unverified migrated `PENDING` approvals to `EXPIRED` with `executionOutcome` and
+         *   `LEGACY_PENDING_APPROVAL_EXPIRED` audit trail entries so they can never execute.
+         * - Verifies both `PRAGMA foreign_key_check` and `PRAGMA integrity_check` before commit.
          */
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("PRAGMA foreign_keys = OFF")
+                // 0. Create legacy_quarantine table + indexes
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `legacy_quarantine` (
+                        `id` TEXT NOT NULL,
+                        `sourceTable` TEXT NOT NULL,
+                        `sourceRowId` TEXT NOT NULL,
+                        `missingParentTable` TEXT NOT NULL,
+                        `missingParentId` TEXT,
+                        `resolution` TEXT NOT NULL,
+                        `reason` TEXT NOT NULL,
+                        `rawRowPayload` TEXT NOT NULL,
+                        `quarantinedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_legacy_quarantine_sourceTable_sourceRowId` ON `legacy_quarantine` (`sourceTable`, `sourceRowId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_legacy_quarantine_resolution` ON `legacy_quarantine` (`resolution`)")
 
-                // 1. Create parent owner_workspaces table and backfill existing owners from v1 rows
+                // 1. Create parent owner_workspaces table and backfill valid non-blank owners from v1 rows
                 db.execSQL(
                     """
                     CREATE TABLE IF NOT EXISTS `owner_workspaces` (
@@ -72,7 +98,7 @@ abstract class BizChefsDatabase : RoomDatabase() {
                     INSERT OR IGNORE INTO `owner_workspaces` (`ownerId`, `ownerName`, `createdAt`, `updatedAt`)
                     SELECT `ownerId`, 'Owner', MIN(`createdAt`), MIN(`createdAt`)
                     FROM `businesses`
-                    WHERE `ownerId` IS NOT NULL AND `ownerId` != ''
+                    WHERE `ownerId` IS NOT NULL AND TRIM(`ownerId`) != ''
                     GROUP BY `ownerId`
                     """.trimIndent()
                 )
@@ -81,12 +107,32 @@ abstract class BizChefsDatabase : RoomDatabase() {
                     INSERT OR IGNORE INTO `owner_workspaces` (`ownerId`, `ownerName`, `createdAt`, `updatedAt`)
                     SELECT `ownerId`, 'Owner', MIN(`createdAt`), MIN(`createdAt`)
                     FROM `ai_agents`
-                    WHERE `ownerId` IS NOT NULL AND `ownerId` != ''
+                    WHERE `ownerId` IS NOT NULL AND TRIM(`ownerId`) != ''
                     GROUP BY `ownerId`
                     """.trimIndent()
                 )
 
-                // 2. businesses -> foreign key to owner_workspaces + indexes
+                // 2. businesses -> quarantine blank ownerId rows, rebuild with RESTRICT FK to owner_workspaces
+                db.execSQL(
+                    """
+                    INSERT INTO `legacy_quarantine` (
+                        `id`, `sourceTable`, `sourceRowId`, `missingParentTable`, `missingParentId`,
+                        `resolution`, `reason`, `rawRowPayload`, `quarantinedAt`
+                    )
+                    SELECT
+                        'q_biz_' || b.`id`,
+                        'businesses',
+                        b.`id`,
+                        'owner_workspaces',
+                        b.`ownerId`,
+                        'QUARANTINED',
+                        'Business row has blank/missing ownerId and cannot satisfy FK to owner_workspaces without fabricating an owner',
+                        'id=' || COALESCE(b.`id`, '<null>') || ';ownerId=' || COALESCE(b.`ownerId`, '<null>') || ';name=' || COALESCE(b.`name`, '<null>') || ';industry=' || COALESCE(b.`industry`, '<null>') || ';currency=' || COALESCE(b.`currency`, '<null>') || ';active=' || COALESCE(b.`active`, 0) || ';createdAt=' || COALESCE(b.`createdAt`, 0),
+                        CAST(strftime('%s', 'now') AS INTEGER) * 1000
+                    FROM `businesses` b
+                    WHERE b.`ownerId` IS NULL OR TRIM(b.`ownerId`) = ''
+                    """.trimIndent()
+                )
                 db.execSQL(
                     """
                     CREATE TABLE IF NOT EXISTS `businesses_new` (
@@ -108,6 +154,7 @@ abstract class BizChefsDatabase : RoomDatabase() {
                     INSERT INTO `businesses_new` (`id`, `ownerId`, `name`, `industry`, `currency`, `description`, `active`, `createdAt`)
                     SELECT `id`, `ownerId`, `name`, `industry`, `currency`, `description`, `active`, `createdAt`
                     FROM `businesses`
+                    WHERE `ownerId` IN (SELECT `ownerId` FROM `owner_workspaces`)
                     """.trimIndent()
                 )
                 db.execSQL("DROP TABLE `businesses`")
@@ -115,7 +162,27 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_businesses_ownerId` ON `businesses` (`ownerId`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_businesses_ownerId_name` ON `businesses` (`ownerId`, `name`)")
 
-                // 3. business_members -> foreign key to businesses + index
+                // 3. business_members -> quarantine orphans referencing missing businesses, copy valid rows
+                db.execSQL(
+                    """
+                    INSERT INTO `legacy_quarantine` (
+                        `id`, `sourceTable`, `sourceRowId`, `missingParentTable`, `missingParentId`,
+                        `resolution`, `reason`, `rawRowPayload`, `quarantinedAt`
+                    )
+                    SELECT
+                        'q_mem_' || m.`id`,
+                        'business_members',
+                        m.`id`,
+                        'businesses',
+                        m.`businessId`,
+                        'QUARANTINED',
+                        'Orphaned business_members row references missing parent businessId',
+                        'id=' || COALESCE(m.`id`, '<null>') || ';businessId=' || COALESCE(m.`businessId`, '<null>') || ';fullName=' || COALESCE(m.`fullName`, '<null>') || ';email=' || COALESCE(m.`email`, '<null>') || ';role=' || COALESCE(m.`role`, '<null>') || ';addedAt=' || COALESCE(m.`addedAt`, 0),
+                        CAST(strftime('%s', 'now') AS INTEGER) * 1000
+                    FROM `business_members` m
+                    WHERE m.`businessId` IS NULL OR m.`businessId` NOT IN (SELECT `id` FROM `businesses`)
+                    """.trimIndent()
+                )
                 db.execSQL(
                     """
                     CREATE TABLE IF NOT EXISTS `business_members_new` (
@@ -136,14 +203,46 @@ abstract class BizChefsDatabase : RoomDatabase() {
                     INSERT INTO `business_members_new` (`id`, `businessId`, `fullName`, `email`, `role`, `canApproveAgentActions`, `addedAt`)
                     SELECT m.`id`, m.`businessId`, m.`fullName`, m.`email`, m.`role`, m.`canApproveAgentActions`, m.`addedAt`
                     FROM `business_members` m
-                    INNER JOIN `businesses` b ON m.`businessId` = b.`id`
+                    WHERE m.`businessId` IN (SELECT `id` FROM `businesses`)
                     """.trimIndent()
                 )
                 db.execSQL("DROP TABLE `business_members`")
                 db.execSQL("ALTER TABLE `business_members_new` RENAME TO `business_members`")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_business_members_businessId` ON `business_members` (`businessId`)")
 
-                // 4. ai_agents -> foreign keys to owner_workspaces & businesses + indexes
+                // 4. ai_agents -> NEVER promote orphaned business-scoped agent to global (businessId=NULL); quarantine invalid FK rows
+                db.execSQL(
+                    """
+                    INSERT INTO `legacy_quarantine` (
+                        `id`, `sourceTable`, `sourceRowId`, `missingParentTable`, `missingParentId`,
+                        `resolution`, `reason`, `rawRowPayload`, `quarantinedAt`
+                    )
+                    SELECT
+                        'q_ag_' || ag.`id`,
+                        'ai_agents',
+                        ag.`id`,
+                        CASE
+                            WHEN ag.`ownerId` IS NULL OR ag.`ownerId` NOT IN (SELECT `ownerId` FROM `owner_workspaces`) THEN 'owner_workspaces'
+                            ELSE 'businesses'
+                        END,
+                        CASE
+                            WHEN ag.`ownerId` IS NULL OR ag.`ownerId` NOT IN (SELECT `ownerId` FROM `owner_workspaces`) THEN ag.`ownerId`
+                            ELSE ag.`businessId`
+                        END,
+                        'QUARANTINED',
+                        CASE
+                            WHEN ag.`ownerId` IS NULL OR ag.`ownerId` NOT IN (SELECT `ownerId` FROM `owner_workspaces`)
+                                THEN 'Agent row has missing/blank ownerId'
+                            ELSE 'Orphaned business-scoped agent quarantined instead of promoting to global Personal Operator (businessId=NULL)'
+                        END,
+                        'id=' || COALESCE(ag.`id`, '<null>') || ';ownerId=' || COALESCE(ag.`ownerId`, '<null>') || ';businessId=' || COALESCE(ag.`businessId`, '<null>') || ';name=' || COALESCE(ag.`name`, '<null>') || ';role=' || COALESCE(ag.`role`, '<null>') || ';permissionsCsv=' || COALESCE(ag.`permissionsCsv`, '<null>') || ';status=' || COALESCE(ag.`status`, '<null>') || ';createdAt=' || COALESCE(ag.`createdAt`, 0),
+                        CAST(strftime('%s', 'now') AS INTEGER) * 1000
+                    FROM `ai_agents` ag
+                    WHERE ag.`ownerId` IS NULL
+                       OR ag.`ownerId` NOT IN (SELECT `ownerId` FROM `owner_workspaces`)
+                       OR (ag.`businessId` IS NOT NULL AND ag.`businessId` NOT IN (SELECT `id` FROM `businesses`))
+                    """.trimIndent()
+                )
                 db.execSQL(
                     """
                     CREATE TABLE IF NOT EXISTS `ai_agents_new` (
@@ -167,10 +266,10 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 db.execSQL(
                     """
                     INSERT INTO `ai_agents_new` (`id`, `ownerId`, `businessId`, `name`, `role`, `responsibilities`, `permissionsCsv`, `requireOwnerApproval`, `status`, `lastActiveAt`, `createdAt`)
-                    SELECT `id`, `ownerId`,
-                        CASE WHEN `businessId` IN (SELECT `id` FROM `businesses`) THEN `businessId` ELSE NULL END,
-                        `name`, `role`, `responsibilities`, `permissionsCsv`, `requireOwnerApproval`, `status`, `lastActiveAt`, `createdAt`
+                    SELECT `id`, `ownerId`, `businessId`, `name`, `role`, `responsibilities`, `permissionsCsv`, `requireOwnerApproval`, `status`, `lastActiveAt`, `createdAt`
                     FROM `ai_agents`
+                    WHERE `ownerId` IN (SELECT `ownerId` FROM `owner_workspaces`)
+                      AND (`businessId` IS NULL OR `businessId` IN (SELECT `id` FROM `businesses`))
                     """.trimIndent()
                 )
                 db.execSQL("DROP TABLE `ai_agents`")
@@ -178,7 +277,49 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_ai_agents_ownerId` ON `ai_agents` (`ownerId`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_ai_agents_businessId` ON `ai_agents` (`businessId`)")
 
-                // 5. business_tasks -> foreign keys to businesses & ai_agents + indexes
+                // 5. business_tasks -> quarantine orphaned businessId (no silent scope mutation); record REPAIRED_SET_NULL for missing assignedAgentId (SET NULL policy)
+                db.execSQL(
+                    """
+                    INSERT INTO `legacy_quarantine` (
+                        `id`, `sourceTable`, `sourceRowId`, `missingParentTable`, `missingParentId`,
+                        `resolution`, `reason`, `rawRowPayload`, `quarantinedAt`
+                    )
+                    SELECT
+                        'q_tsk_biz_' || t.`id`,
+                        'business_tasks',
+                        t.`id`,
+                        'businesses',
+                        t.`businessId`,
+                        'QUARANTINED',
+                        'Orphaned business task references missing businessId; quarantined without moving to owner personal scope',
+                        'id=' || COALESCE(t.`id`, '<null>') || ';businessId=' || COALESCE(t.`businessId`, '<null>') || ';assignedAgentId=' || COALESCE(t.`assignedAgentId`, '<null>') || ';title=' || COALESCE(t.`title`, '<null>') || ';status=' || COALESCE(t.`status`, '<null>') || ';priority=' || COALESCE(t.`priority`, '<null>') || ';createdAt=' || COALESCE(t.`createdAt`, 0),
+                        CAST(strftime('%s', 'now') AS INTEGER) * 1000
+                    FROM `business_tasks` t
+                    WHERE t.`businessId` IS NOT NULL AND t.`businessId` NOT IN (SELECT `id` FROM `businesses`)
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO `legacy_quarantine` (
+                        `id`, `sourceTable`, `sourceRowId`, `missingParentTable`, `missingParentId`,
+                        `resolution`, `reason`, `rawRowPayload`, `quarantinedAt`
+                    )
+                    SELECT
+                        'q_tsk_ag_' || t.`id`,
+                        'business_tasks',
+                        t.`id`,
+                        'ai_agents',
+                        t.`assignedAgentId`,
+                        'REPAIRED_SET_NULL',
+                        'Task assignedAgentId referenced missing/quarantined agent; cleared to NULL per SET NULL policy while preserving task',
+                        'id=' || COALESCE(t.`id`, '<null>') || ';businessId=' || COALESCE(t.`businessId`, '<null>') || ';assignedAgentId=' || COALESCE(t.`assignedAgentId`, '<null>') || ';title=' || COALESCE(t.`title`, '<null>') || ';status=' || COALESCE(t.`status`, '<null>'),
+                        CAST(strftime('%s', 'now') AS INTEGER) * 1000
+                    FROM `business_tasks` t
+                    WHERE (t.`businessId` IS NULL OR t.`businessId` IN (SELECT `id` FROM `businesses`))
+                      AND t.`assignedAgentId` IS NOT NULL
+                      AND t.`assignedAgentId` NOT IN (SELECT `id` FROM `ai_agents`)
+                    """.trimIndent()
+                )
                 db.execSQL(
                     """
                     CREATE TABLE IF NOT EXISTS `business_tasks_new` (
@@ -200,11 +341,11 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 db.execSQL(
                     """
                     INSERT INTO `business_tasks_new` (`id`, `businessId`, `assignedAgentId`, `title`, `notes`, `status`, `priority`, `dueAt`, `createdAt`)
-                    SELECT `id`,
-                        CASE WHEN `businessId` IN (SELECT `id` FROM `businesses`) THEN `businessId` ELSE NULL END,
+                    SELECT `id`, `businessId`,
                         CASE WHEN `assignedAgentId` IN (SELECT `id` FROM `ai_agents`) THEN `assignedAgentId` ELSE NULL END,
                         `title`, `notes`, `status`, `priority`, `dueAt`, `createdAt`
                     FROM `business_tasks`
+                    WHERE `businessId` IS NULL OR `businessId` IN (SELECT `id` FROM `businesses`)
                     """.trimIndent()
                 )
                 db.execSQL("DROP TABLE `business_tasks`")
@@ -212,7 +353,40 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_business_tasks_businessId_status` ON `business_tasks` (`businessId`, `status`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_business_tasks_assignedAgentId` ON `business_tasks` (`assignedAgentId`)")
 
-                // 6. approval_requests -> new integrity columns + foreign keys + unique index on actionId
+                // 6. approval_requests -> quarantine orphaned rows; expire unverified legacy PENDING approvals (never executable)
+                db.execSQL(
+                    """
+                    INSERT INTO `legacy_quarantine` (
+                        `id`, `sourceTable`, `sourceRowId`, `missingParentTable`, `missingParentId`,
+                        `resolution`, `reason`, `rawRowPayload`, `quarantinedAt`
+                    )
+                    SELECT
+                        'q_apr_' || a.`id`,
+                        'approval_requests',
+                        a.`id`,
+                        CASE
+                            WHEN (a.`businessId` IS NOT NULL AND a.`businessId` NOT IN (SELECT `id` FROM `businesses`))
+                             AND (a.`agentId` IS NULL OR a.`agentId` NOT IN (SELECT `id` FROM `ai_agents`))
+                                THEN 'businesses,ai_agents'
+                            WHEN a.`businessId` IS NOT NULL AND a.`businessId` NOT IN (SELECT `id` FROM `businesses`)
+                                THEN 'businesses'
+                            ELSE 'ai_agents'
+                        END,
+                        CASE
+                            WHEN a.`businessId` IS NOT NULL AND a.`businessId` NOT IN (SELECT `id` FROM `businesses`)
+                                THEN a.`businessId`
+                            ELSE a.`agentId`
+                        END,
+                        'QUARANTINED',
+                        'Orphaned approval request references missing parent business or AI agent',
+                        'id=' || COALESCE(a.`id`, '<null>') || ';businessId=' || COALESCE(a.`businessId`, '<null>') || ';agentId=' || COALESCE(a.`agentId`, '<null>') || ';actionType=' || COALESCE(a.`actionType`, '<null>') || ';status=' || COALESCE(a.`status`, '<null>') || ';summary=' || COALESCE(a.`summary`, '<null>') || ';payloadJson=' || COALESCE(a.`payloadJson`, '<null>') || ';createdAt=' || COALESCE(a.`createdAt`, 0),
+                        CAST(strftime('%s', 'now') AS INTEGER) * 1000
+                    FROM `approval_requests` a
+                    WHERE (a.`businessId` IS NOT NULL AND a.`businessId` NOT IN (SELECT `id` FROM `businesses`))
+                       OR a.`agentId` IS NULL
+                       OR a.`agentId` NOT IN (SELECT `id` FROM `ai_agents`)
+                    """.trimIndent()
+                )
                 db.execSQL(
                     """
                     CREATE TABLE IF NOT EXISTS `approval_requests_new` (
@@ -244,17 +418,19 @@ abstract class BizChefsDatabase : RoomDatabase() {
                         `summary`, `payloadJson`, `payloadHash`, `status`, `expiresAt`,
                         `createdAt`, `resolvedAt`, `resolvedBy`, `executionOutcome`
                     )
-                    SELECT a.`id`,
-                        CASE WHEN a.`businessId` IN (SELECT `id` FROM `businesses`) THEN a.`businessId` ELSE NULL END,
-                        a.`agentId`, a.`agentName`,
+                    SELECT a.`id`, a.`businessId`, a.`agentId`, a.`agentName`,
                         'legacy_act_' || a.`id`,
                         a.`actionType`, a.`summary`, a.`payloadJson`,
                         'legacy_unhashed_' || a.`id`,
-                        a.`status`,
-                        a.`createdAt` + 86400000,
-                        a.`createdAt`, a.`resolvedAt`, NULL, NULL
+                        CASE WHEN a.`status` = 'PENDING' THEN 'EXPIRED' ELSE a.`status` END,
+                        a.`createdAt`,
+                        a.`createdAt`,
+                        CASE WHEN a.`status` = 'PENDING' THEN COALESCE(a.`resolvedAt`, a.`createdAt`) ELSE a.`resolvedAt` END,
+                        CASE WHEN a.`status` = 'PENDING' THEN 'system_migration_1_2' ELSE 'legacy_v1' END,
+                        CASE WHEN a.`status` = 'PENDING' THEN 'MIGRATION_INVALIDATED_UNVERIFIED_LEGACY' ELSE 'LEGACY_HISTORICAL_' || a.`status` END
                     FROM `approval_requests` a
-                    INNER JOIN `ai_agents` ag ON a.`agentId` = ag.`id`
+                    WHERE (a.`businessId` IS NULL OR a.`businessId` IN (SELECT `id` FROM `businesses`))
+                      AND a.`agentId` IN (SELECT `id` FROM `ai_agents`)
                     """.trimIndent()
                 )
                 db.execSQL("DROP TABLE `approval_requests`")
@@ -263,7 +439,27 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_approval_requests_agentId` ON `approval_requests` (`agentId`)")
                 db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_approval_requests_actionId` ON `approval_requests` (`actionId`)")
 
-                // 7. financial_records -> RESTRICT FK to businesses + indexes
+                // 7. financial_records -> quarantine orphaned records without inventing parent businesses; copy valid rows
+                db.execSQL(
+                    """
+                    INSERT INTO `legacy_quarantine` (
+                        `id`, `sourceTable`, `sourceRowId`, `missingParentTable`, `missingParentId`,
+                        `resolution`, `reason`, `rawRowPayload`, `quarantinedAt`
+                    )
+                    SELECT
+                        'q_fin_' || f.`id`,
+                        'financial_records',
+                        f.`id`,
+                        'businesses',
+                        f.`businessId`,
+                        'QUARANTINED',
+                        'Orphaned financial_records row references missing parent businessId; preserved intact in quarantine',
+                        'id=' || COALESCE(f.`id`, '<null>') || ';businessId=' || COALESCE(f.`businessId`, '<null>') || ';entryType=' || COALESCE(f.`entryType`, '<null>') || ';title=' || COALESCE(f.`title`, '<null>') || ';amountCents=' || COALESCE(f.`amountCents`, 0) || ';currency=' || COALESCE(f.`currency`, '<null>') || ';verifiedSource=' || COALESCE(f.`verifiedSource`, '<null>') || ';recordedAt=' || COALESCE(f.`recordedAt`, 0),
+                        CAST(strftime('%s', 'now') AS INTEGER) * 1000
+                    FROM `financial_records` f
+                    WHERE f.`businessId` IS NULL OR f.`businessId` NOT IN (SELECT `id` FROM `businesses`)
+                    """.trimIndent()
+                )
                 db.execSQL(
                     """
                     CREATE TABLE IF NOT EXISTS `financial_records_new` (
@@ -285,7 +481,7 @@ abstract class BizChefsDatabase : RoomDatabase() {
                     INSERT INTO `financial_records_new` (`id`, `businessId`, `entryType`, `title`, `amountCents`, `currency`, `verifiedSource`, `recordedAt`)
                     SELECT f.`id`, f.`businessId`, f.`entryType`, f.`title`, f.`amountCents`, f.`currency`, f.`verifiedSource`, f.`recordedAt`
                     FROM `financial_records` f
-                    INNER JOIN `businesses` b ON f.`businessId` = b.`id`
+                    WHERE f.`businessId` IN (SELECT `id` FROM `businesses`)
                     """.trimIndent()
                 )
                 db.execSQL("DROP TABLE `financial_records`")
@@ -293,7 +489,27 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_financial_records_businessId_recordedAt` ON `financial_records` (`businessId`, `recordedAt`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_financial_records_businessId_currency` ON `financial_records` (`businessId`, `currency`)")
 
-                // 8. notifications -> FK to businesses + index
+                // 8. notifications -> log REPAIRED_SET_NULL for missing businessId before nulling per SET NULL policy
+                db.execSQL(
+                    """
+                    INSERT INTO `legacy_quarantine` (
+                        `id`, `sourceTable`, `sourceRowId`, `missingParentTable`, `missingParentId`,
+                        `resolution`, `reason`, `rawRowPayload`, `quarantinedAt`
+                    )
+                    SELECT
+                        'q_ntf_' || n.`id`,
+                        'notifications',
+                        n.`id`,
+                        'businesses',
+                        n.`businessId`,
+                        'REPAIRED_SET_NULL',
+                        'Notification referenced missing businessId; cleared to NULL per SET NULL policy while preserving notification',
+                        'id=' || COALESCE(n.`id`, '<null>') || ';businessId=' || COALESCE(n.`businessId`, '<null>') || ';title=' || COALESCE(n.`title`, '<null>') || ';severity=' || COALESCE(n.`severity`, '<null>') || ';createdAt=' || COALESCE(n.`createdAt`, 0),
+                        CAST(strftime('%s', 'now') AS INTEGER) * 1000
+                    FROM `notifications` n
+                    WHERE n.`businessId` IS NOT NULL AND n.`businessId` NOT IN (SELECT `id` FROM `businesses`)
+                    """.trimIndent()
+                )
                 db.execSQL(
                     """
                     CREATE TABLE IF NOT EXISTS `notifications_new` (
@@ -322,7 +538,27 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE `notifications_new` RENAME TO `notifications`")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_notifications_businessId_isRead_createdAt` ON `notifications` (`businessId`, `isRead`, `createdAt`)")
 
-                // 9. audit_events -> RESTRICT FK to businesses + indexes
+                // 9. audit_events -> record REPAIRED_SET_NULL + preserve immutable audit trail with orphaned reference annotation; append migration expiration audits
+                db.execSQL(
+                    """
+                    INSERT INTO `legacy_quarantine` (
+                        `id`, `sourceTable`, `sourceRowId`, `missingParentTable`, `missingParentId`,
+                        `resolution`, `reason`, `rawRowPayload`, `quarantinedAt`
+                    )
+                    SELECT
+                        'q_aud_' || e.`id`,
+                        'audit_events',
+                        e.`id`,
+                        'businesses',
+                        e.`businessId`,
+                        'REPAIRED_SET_NULL',
+                        'Audit event referenced missing businessId; moved to owner scope (NULL) and annotated details to preserve audit continuity',
+                        'id=' || COALESCE(e.`id`, '<null>') || ';actorId=' || COALESCE(e.`actorId`, '<null>') || ';businessId=' || COALESCE(e.`businessId`, '<null>') || ';action=' || COALESCE(e.`action`, '<null>') || ';outcome=' || COALESCE(e.`outcome`, '<null>') || ';timestamp=' || COALESCE(e.`timestamp`, 0),
+                        CAST(strftime('%s', 'now') AS INTEGER) * 1000
+                    FROM `audit_events` e
+                    WHERE e.`businessId` IS NOT NULL AND e.`businessId` NOT IN (SELECT `id` FROM `businesses`)
+                    """.trimIndent()
+                )
                 db.execSQL(
                     """
                     CREATE TABLE IF NOT EXISTS `audit_events_new` (
@@ -344,7 +580,13 @@ abstract class BizChefsDatabase : RoomDatabase() {
                     INSERT INTO `audit_events_new` (`id`, `actorId`, `actorRole`, `businessId`, `action`, `outcome`, `details`, `timestamp`)
                     SELECT `id`, `actorId`, `actorRole`,
                         CASE WHEN `businessId` IN (SELECT `id` FROM `businesses`) THEN `businessId` ELSE NULL END,
-                        `action`, `outcome`, `details`, `timestamp`
+                        `action`, `outcome`,
+                        CASE
+                            WHEN `businessId` IS NOT NULL AND `businessId` NOT IN (SELECT `id` FROM `businesses`)
+                                THEN `details` || ' [Orphaned v1 businessId=' || `businessId` || ']'
+                            ELSE `details`
+                        END,
+                        `timestamp`
                     FROM `audit_events`
                     """.trimIndent()
                 )
@@ -353,7 +595,45 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_audit_events_businessId_timestamp` ON `audit_events` (`businessId`, `timestamp`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_audit_events_actorId_timestamp` ON `audit_events` (`actorId`, `timestamp`)")
 
-                // 10. automation_rules -> maxRetries + FK to businesses + index
+                // Record audit event for every migrated legacy PENDING approval invalidated to EXPIRED
+                db.execSQL(
+                    """
+                    INSERT OR IGNORE INTO `audit_events` (`id`, `actorId`, `actorRole`, `businessId`, `action`, `outcome`, `details`, `timestamp`)
+                    SELECT
+                        'aud_mig_apr_' || a.`id`,
+                        COALESCE((SELECT ag.`ownerId` FROM `ai_agents` ag WHERE ag.`id` = a.`agentId`), 'system_migration_1_2'),
+                        'OWNER',
+                        a.`businessId`,
+                        'LEGACY_PENDING_APPROVAL_EXPIRED',
+                        'EXPIRED',
+                        'Legacy v1 PENDING approval ' || a.`id` || ' expired during v1->v2 migration (unverified actionId/payloadHash)',
+                        COALESCE(a.`resolvedAt`, a.`createdAt`)
+                    FROM `approval_requests` a
+                    WHERE a.`executionOutcome` = 'MIGRATION_INVALIDATED_UNVERIFIED_LEGACY'
+                    """.trimIndent()
+                )
+
+                // 10. automation_rules -> quarantine orphaned business-scoped rules (never promote to owner-wide)
+                db.execSQL(
+                    """
+                    INSERT INTO `legacy_quarantine` (
+                        `id`, `sourceTable`, `sourceRowId`, `missingParentTable`, `missingParentId`,
+                        `resolution`, `reason`, `rawRowPayload`, `quarantinedAt`
+                    )
+                    SELECT
+                        'q_auto_' || r.`id`,
+                        'automation_rules',
+                        r.`id`,
+                        'businesses',
+                        r.`businessId`,
+                        'QUARANTINED',
+                        'Orphaned automation rule references missing businessId; quarantined without promoting to global scope',
+                        'id=' || COALESCE(r.`id`, '<null>') || ';businessId=' || COALESCE(r.`businessId`, '<null>') || ';name=' || COALESCE(r.`name`, '<null>') || ';trigger=' || COALESCE(r.`trigger`, '<null>') || ';action=' || COALESCE(r.`action`, '<null>') || ';enabled=' || COALESCE(r.`enabled`, 0) || ';createdAt=' || COALESCE(r.`createdAt`, 0),
+                        CAST(strftime('%s', 'now') AS INTEGER) * 1000
+                    FROM `automation_rules` r
+                    WHERE r.`businessId` IS NOT NULL AND r.`businessId` NOT IN (SELECT `id` FROM `businesses`)
+                    """.trimIndent()
+                )
                 db.execSQL(
                     """
                     CREATE TABLE IF NOT EXISTS `automation_rules_new` (
@@ -376,17 +656,49 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 db.execSQL(
                     """
                     INSERT INTO `automation_rules_new` (`id`, `businessId`, `name`, `trigger`, `conditionText`, `action`, `requireApproval`, `enabled`, `maxRetries`, `lastRunAt`, `createdAt`)
-                    SELECT `id`,
-                        CASE WHEN `businessId` IN (SELECT `id` FROM `businesses`) THEN `businessId` ELSE NULL END,
-                        `name`, `trigger`, `conditionText`, `action`, `requireApproval`, `enabled`, 2, `lastRunAt`, `createdAt`
+                    SELECT `id`, `businessId`, `name`, `trigger`, `conditionText`, `action`, `requireApproval`, `enabled`, 2, `lastRunAt`, `createdAt`
                     FROM `automation_rules`
+                    WHERE `businessId` IS NULL OR `businessId` IN (SELECT `id` FROM `businesses`)
                     """.trimIndent()
                 )
                 db.execSQL("DROP TABLE `automation_rules`")
                 db.execSQL("ALTER TABLE `automation_rules_new` RENAME TO `automation_rules`")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_automation_rules_businessId_enabled` ON `automation_rules` (`businessId`, `enabled`)")
 
-                // 11. automation_logs -> idempotencyKey/outcome/attemptCount + FKs + indexes
+                // 11. automation_logs -> quarantine orphans referencing missing ruleId or missing businessId
+                db.execSQL(
+                    """
+                    INSERT INTO `legacy_quarantine` (
+                        `id`, `sourceTable`, `sourceRowId`, `missingParentTable`, `missingParentId`,
+                        `resolution`, `reason`, `rawRowPayload`, `quarantinedAt`
+                    )
+                    SELECT
+                        'q_alog_' || l.`id`,
+                        'automation_logs',
+                        l.`id`,
+                        CASE
+                            WHEN (l.`ruleId` IS NULL OR l.`ruleId` NOT IN (SELECT `id` FROM `automation_rules`))
+                             AND (l.`businessId` IS NOT NULL AND l.`businessId` NOT IN (SELECT `id` FROM `businesses`))
+                                THEN 'automation_rules,businesses'
+                            WHEN l.`ruleId` IS NULL OR l.`ruleId` NOT IN (SELECT `id` FROM `automation_rules`)
+                                THEN 'automation_rules'
+                            ELSE 'businesses'
+                        END,
+                        CASE
+                            WHEN l.`ruleId` IS NULL OR l.`ruleId` NOT IN (SELECT `id` FROM `automation_rules`)
+                                THEN l.`ruleId`
+                            ELSE l.`businessId`
+                        END,
+                        'QUARANTINED',
+                        'Orphaned automation_logs row references missing ruleId or businessId',
+                        'id=' || COALESCE(l.`id`, '<null>') || ';ruleId=' || COALESCE(l.`ruleId`, '<null>') || ';ruleName=' || COALESCE(l.`ruleName`, '<null>') || ';businessId=' || COALESCE(l.`businessId`, '<null>') || ';succeeded=' || COALESCE(l.`succeeded`, 0) || ';message=' || COALESCE(l.`message`, '<null>') || ';timestamp=' || COALESCE(l.`timestamp`, 0),
+                        CAST(strftime('%s', 'now') AS INTEGER) * 1000
+                    FROM `automation_logs` l
+                    WHERE l.`ruleId` IS NULL
+                       OR l.`ruleId` NOT IN (SELECT `id` FROM `automation_rules`)
+                       OR (l.`businessId` IS NOT NULL AND l.`businessId` NOT IN (SELECT `id` FROM `businesses`))
+                    """.trimIndent()
+                )
                 db.execSQL(
                     """
                     CREATE TABLE IF NOT EXISTS `automation_logs_new` (
@@ -409,14 +721,14 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 db.execSQL(
                     """
                     INSERT INTO `automation_logs_new` (`id`, `ruleId`, `ruleName`, `businessId`, `idempotencyKey`, `outcome`, `attemptCount`, `succeeded`, `message`, `timestamp`)
-                    SELECT l.`id`, l.`ruleId`, l.`ruleName`,
-                        CASE WHEN l.`businessId` IN (SELECT `id` FROM `businesses`) THEN l.`businessId` ELSE NULL END,
+                    SELECT l.`id`, l.`ruleId`, l.`ruleName`, l.`businessId`,
                         'legacy_idem_' || l.`id`,
                         CASE WHEN l.`succeeded` = 1 THEN 'EXECUTED' ELSE 'FAILED' END,
                         1,
                         l.`succeeded`, l.`message`, l.`timestamp`
                     FROM `automation_logs` l
-                    INNER JOIN `automation_rules` r ON l.`ruleId` = r.`id`
+                    WHERE l.`ruleId` IN (SELECT `id` FROM `automation_rules`)
+                      AND (l.`businessId` IS NULL OR l.`businessId` IN (SELECT `id` FROM `businesses`))
                     """.trimIndent()
                 )
                 db.execSQL("DROP TABLE `automation_logs`")
@@ -425,7 +737,39 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_automation_logs_businessId` ON `automation_logs` (`businessId`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_automation_logs_idempotencyKey` ON `automation_logs` (`idempotencyKey`)")
 
-                // 12. assistant_messages -> actionId/payloadHash + FKs + indexes
+                // 12. assistant_messages -> record REPAIRED_SET_NULL if agentId or businessId is missing, then apply SET NULL policy
+                db.execSQL(
+                    """
+                    INSERT INTO `legacy_quarantine` (
+                        `id`, `sourceTable`, `sourceRowId`, `missingParentTable`, `missingParentId`,
+                        `resolution`, `reason`, `rawRowPayload`, `quarantinedAt`
+                    )
+                    SELECT
+                        'q_msg_' || m.`id`,
+                        'assistant_messages',
+                        m.`id`,
+                        CASE
+                            WHEN (m.`agentId` IS NOT NULL AND m.`agentId` NOT IN (SELECT `id` FROM `ai_agents`))
+                             AND (m.`businessId` IS NOT NULL AND m.`businessId` NOT IN (SELECT `id` FROM `businesses`))
+                                THEN 'ai_agents,businesses'
+                            WHEN m.`agentId` IS NOT NULL AND m.`agentId` NOT IN (SELECT `id` FROM `ai_agents`)
+                                THEN 'ai_agents'
+                            ELSE 'businesses'
+                        END,
+                        CASE
+                            WHEN m.`agentId` IS NOT NULL AND m.`agentId` NOT IN (SELECT `id` FROM `ai_agents`)
+                                THEN m.`agentId`
+                            ELSE m.`businessId`
+                        END,
+                        'REPAIRED_SET_NULL',
+                        'Assistant message referenced missing agentId or businessId; cleared dangling FK to NULL per SET NULL policy',
+                        'id=' || COALESCE(m.`id`, '<null>') || ';conversationKey=' || COALESCE(m.`conversationKey`, '<null>') || ';agentId=' || COALESCE(m.`agentId`, '<null>') || ';businessId=' || COALESCE(m.`businessId`, '<null>') || ';kind=' || COALESCE(m.`kind`, '<null>') || ';createdAt=' || COALESCE(m.`createdAt`, 0),
+                        CAST(strftime('%s', 'now') AS INTEGER) * 1000
+                    FROM `assistant_messages` m
+                    WHERE (m.`agentId` IS NOT NULL AND m.`agentId` NOT IN (SELECT `id` FROM `ai_agents`))
+                       OR (m.`businessId` IS NOT NULL AND m.`businessId` NOT IN (SELECT `id` FROM `businesses`))
+                    """.trimIndent()
+                )
                 db.execSQL(
                     """
                     CREATE TABLE IF NOT EXISTS `assistant_messages_new` (
@@ -472,10 +816,15 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_assistant_messages_agentId` ON `assistant_messages` (`agentId`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_assistant_messages_businessId` ON `assistant_messages` (`businessId`)")
 
-                db.execSQL("PRAGMA foreign_keys = ON")
+                // Verify foreign key consistency and SQLite structural integrity before transaction commit
                 db.query("PRAGMA foreign_key_check").use { cursor ->
                     check(!cursor.moveToFirst()) {
                         "Foreign key integrity check failed during migration 1 -> 2."
+                    }
+                }
+                db.query("PRAGMA integrity_check").use { cursor ->
+                    check(cursor.moveToFirst() && cursor.getString(0).equals("ok", ignoreCase = true)) {
+                        "SQLite integrity_check failed during migration 1 -> 2."
                     }
                 }
             }

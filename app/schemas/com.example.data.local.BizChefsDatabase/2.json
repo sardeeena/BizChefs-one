@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 2,
-    "identityHash": "2c8b0e3f2ba57bc3a879eb87aee184d8",
+    "identityHash": "9b128c0e5c309045fd60322bf6fff012",
     "entities": [
       {
         "tableName": "owner_workspaces",
@@ -1271,11 +1271,97 @@
             ]
           }
         ]
+      },
+      {
+        "tableName": "legacy_quarantine",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `sourceTable` TEXT NOT NULL, `sourceRowId` TEXT NOT NULL, `missingParentTable` TEXT NOT NULL, `missingParentId` TEXT, `resolution` TEXT NOT NULL, `reason` TEXT NOT NULL, `rawRowPayload` TEXT NOT NULL, `quarantinedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sourceTable",
+            "columnName": "sourceTable",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sourceRowId",
+            "columnName": "sourceRowId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "missingParentTable",
+            "columnName": "missingParentTable",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "missingParentId",
+            "columnName": "missingParentId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "resolution",
+            "columnName": "resolution",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "reason",
+            "columnName": "reason",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "rawRowPayload",
+            "columnName": "rawRowPayload",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "quarantinedAt",
+            "columnName": "quarantinedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_legacy_quarantine_sourceTable_sourceRowId",
+            "unique": false,
+            "columnNames": [
+              "sourceTable",
+              "sourceRowId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_legacy_quarantine_sourceTable_sourceRowId` ON `${TABLE_NAME}` (`sourceTable`, `sourceRowId`)"
+          },
+          {
+            "name": "index_legacy_quarantine_resolution",
+            "unique": false,
+            "columnNames": [
+              "resolution"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_legacy_quarantine_resolution` ON `${TABLE_NAME}` (`resolution`)"
+          }
+        ]
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '2c8b0e3f2ba57bc3a879eb87aee184d8')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '9b128c0e5c309045fd60322bf6fff012')"
     ]
   }
 }

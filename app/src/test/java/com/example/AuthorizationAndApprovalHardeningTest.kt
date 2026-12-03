@@ -1,17 +1,22 @@
 package com.example
 
 import android.content.Context
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.ai.AiRequestContext
 import com.example.data.ai.PlaceholderAiRepository
 import com.example.data.comms.AndroidCommunicationRegistry
+import com.example.data.local.AiAgentEntity
+import com.example.data.local.ApprovalRequestEntity
 import com.example.data.local.BizChefsDatabase
+import com.example.data.local.BusinessEntity
+import com.example.data.local.OwnerWorkspaceEntity
 import com.example.data.local.UiPreferences
 import com.example.data.local.VaultPreferences
 import com.example.data.repository.BizChefsRepository
 import com.example.domain.model.*
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import com.example.security.AuthorizationGuard
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -77,12 +82,89 @@ class AuthorizationAndApprovalHardeningTest {
 
     @After
     fun tearDown() {
+        repository.approvalExecutionHookForTesting = null
         db.close()
         dsScope.cancel()
     }
 
     @Test
-    fun `concurrent and duplicate approval attempts execute at most once`() = runTest {
+    fun `locked session blocks reads and writes and cross-owner records stay isolated`() = runTest {
+        repository.initializeOwner("Tariq", "", "4821").getOrThrow()
+        val myBiz = repository.createBusiness("Tariq Ops", "Tech", "USD", "").getOrThrow()
+        val myAgent = repository.createAiAgent(
+            businessId = myBiz.id,
+            name = "My Agent",
+            role = AgentRole.OPERATIONS_MANAGER,
+            responsibilities = "Ops",
+            permissions = setOf(AgentPermission.CREATE_TASKS),
+            requireApproval = true
+        ).getOrThrow()
+
+        // Seed separate owner B workspace directly in DB to simulate cross-tenant isolation
+        val now = System.currentTimeMillis()
+        db.ownerWorkspaceDao().insertIfAbsent(OwnerWorkspaceEntity("owner_b", "Other Owner", now, now))
+        db.businessDao().upsert(
+            BusinessEntity("biz_b", "owner_b", "Foreign Co", "Retail", "USD", "", true, now)
+        )
+        db.aiAgentDao().upsert(
+            AiAgentEntity(
+                id = "ag_b",
+                ownerId = "owner_b",
+                businessId = "biz_b",
+                name = "Foreign Agent",
+                role = AgentRole.OPERATIONS_MANAGER.name,
+                responsibilities = "Foreign",
+                permissionsCsv = AgentPermission.CREATE_TASKS.name,
+                requireOwnerApproval = true,
+                status = AgentStatus.ACTIVE.name,
+                lastActiveAt = null,
+                createdAt = now
+            )
+        )
+        db.approvalRequestDao().insert(
+            ApprovalRequestEntity(
+                id = "apr_b",
+                businessId = null,
+                agentId = "ag_b",
+                agentName = "Foreign Agent",
+                actionId = "act_b_1",
+                actionType = "CREATE_TASK",
+                summary = "Foreign approval",
+                payloadJson = "{}",
+                payloadHash = AuthorizationGuard.sha256Hex("{}"),
+                status = ApprovalStatus.PENDING.name,
+                expiresAt = now + 60_000L,
+                createdAt = now,
+                resolvedAt = null,
+                resolvedBy = null,
+                executionOutcome = null
+            )
+        )
+
+        // Unlocked Owner A cannot see Owner B's business, agent, or approval (even with businessId=null)
+        assertEquals(listOf(myBiz.id), repository.businessesFlow.first().map { it.id })
+        assertFalse(repository.approvalsFlow.first().any { it.id == "apr_b" })
+
+        // Unlocked Owner A cannot mutate Owner B's business, agent, or approval
+        assertTrue(repository.createTask("biz_b", null, "Cross tenant", "", TaskPriority.HIGH).isFailure)
+        assertTrue(repository.logFinancialRecord("biz_b", LedgerEntryType.REVENUE, "Hack", "10.00", "USD").isFailure)
+        assertTrue(repository.toggleAgentStatus("ag_b").isFailure)
+        assertTrue(repository.resolveApproval("apr_b", approved = true).isFailure)
+        assertTrue(repository.createTask(myBiz.id, myAgent.id, "Owned task", "", TaskPriority.LOW).isSuccess)
+
+        // Lock workspace -> ALL read flows emit emptyList() and ALL writes fail
+        repository.lockSession()
+        assertTrue(repository.businessesFlow.first().isEmpty())
+        assertTrue(repository.agentsFlow.first().isEmpty())
+        assertTrue(repository.tasksFlow.first().isEmpty())
+        assertTrue(repository.approvalsFlow.first().isEmpty())
+        assertTrue(repository.auditEventsFlow.first().isEmpty())
+        assertTrue(repository.createBusiness("Locked Biz", "Tech", "USD", "").isFailure)
+        assertTrue(repository.createTask(myBiz.id, null, "Locked task", "", TaskPriority.LOW).isFailure)
+    }
+
+    @Test
+    fun `concurrent duplicate repeated and rejected approvals never double-execute`() = runTest {
         repository.initializeOwner("Tariq", "", "4821").getOrThrow()
         val biz = repository.createBusiness("BizChefs", "Hospitality", "USD", "").getOrThrow()
         val agent = repository.createAiAgent(
@@ -110,6 +192,84 @@ class AuthorizationAndApprovalHardeningTest {
         assertEquals(1, outcomes.count { it.isSuccess })
         assertEquals(1, outcomes.count { it.isFailure })
         assertEquals(1, repository.tasksFlow.first().size)
+
+        // Repeated attempt after success must fail cleanly without creating a second task
+        assertTrue(repository.resolveApproval(req.id, approved = true).isFailure)
+        assertEquals(1, repository.tasksFlow.first().size)
+
+        // Rejected approval transitions to REJECTED and cannot execute later
+        val req2 = repository.queueApprovalRequest(
+            businessId = biz.id,
+            agent = agent,
+            actionType = "CREATE_TASK",
+            summary = "Create task: Reject me",
+            payloadJson = "{\"title\":\"Reject me\"}"
+        )
+        assertTrue(repository.resolveApproval(req2.id, approved = false).isSuccess)
+        assertEquals(ApprovalStatus.REJECTED, repository.approvalsFlow.first().first { it.id == req2.id }.status)
+        assertTrue(repository.resolveApproval(req2.id, approved = true).isFailure)
+        assertEquals(1, repository.tasksFlow.first().size)
+    }
+
+    @Test
+    fun `revoked permission deactivated business and mid-transaction error roll back cleanly with audit`() = runTest {
+        repository.initializeOwner("Tariq", "", "4821").getOrThrow()
+        val biz = repository.createBusiness("Venture", "Tech", "USD", "").getOrThrow()
+        val agent = repository.createAiAgent(
+            businessId = biz.id,
+            name = "Ops Bot",
+            role = AgentRole.OPERATIONS_MANAGER,
+            responsibilities = "Ops",
+            permissions = setOf(AgentPermission.CREATE_TASKS, AgentPermission.TRIGGER_AUTOMATION),
+            requireApproval = true
+        ).getOrThrow()
+
+        // 1. Revoked permission after queuing blocks execution
+        val permReq = repository.queueApprovalRequest(
+            businessId = biz.id,
+            agent = agent,
+            actionType = "CREATE_TASK",
+            summary = "Create task: Need permission",
+            payloadJson = "{\"p\":1}"
+        )
+        db.openHelper.writableDatabase.execSQL(
+            "UPDATE ai_agents SET permissionsCsv = 'READ_TASKS' WHERE id = ?",
+            arrayOf<Any>(agent.id)
+        )
+        val revokedRes = repository.resolveApproval(permReq.id, approved = true)
+        assertTrue(revokedRes.isFailure)
+        assertTrue(revokedRes.exceptionOrNull() is SecurityException)
+
+        // Restore permission for remaining checks
+        db.openHelper.writableDatabase.execSQL(
+            "UPDATE ai_agents SET permissionsCsv = 'CREATE_TASKS,TRIGGER_AUTOMATION' WHERE id = ?",
+            arrayOf<Any>(agent.id)
+        )
+
+        // 2. Simulated mid-transaction failure rolls back BOTH approval transition AND created task, while logging rollback audit
+        val rollbackReq = repository.queueApprovalRequest(
+            businessId = biz.id,
+            agent = agent,
+            actionType = "CREATE_TASK",
+            summary = "Create task: Rollback test",
+            payloadJson = "{\"r\":1}"
+        )
+        repository.approvalExecutionHookForTesting = {
+            throw RuntimeException("Simulated storage write failure mid-transaction")
+        }
+        val rollbackRes = repository.resolveApproval(rollbackReq.id, approved = true)
+        repository.approvalExecutionHookForTesting = null
+
+        assertTrue(rollbackRes.isFailure)
+        assertEquals(ApprovalStatus.PENDING, repository.approvalsFlow.first().first { it.id == rollbackReq.id }.status)
+        assertEquals(0, repository.tasksFlow.first().size)
+        assertTrue(repository.auditEventsFlow.first().any { it.action == "APPROVAL_EXECUTION_ROLLED_BACK" })
+
+        // 3. Deactivating business blocks resolving previously queued approval
+        assertTrue(repository.deactivateBusiness(biz.id).isSuccess)
+        val deactivatedRes = repository.resolveApproval(rollbackReq.id, approved = true)
+        assertTrue(deactivatedRes.isFailure)
+        assertEquals(0, repository.tasksFlow.first().size)
     }
 
     @Test
@@ -188,7 +348,7 @@ class AuthorizationAndApprovalHardeningTest {
     }
 
     @Test
-    fun `prepared assistant tool prevents replay and records rejection cleanly`() = runTest {
+    fun `prepared assistant tool prevents replay tamper and unregistered execution`() = runTest {
         repository.initializeOwner("Tariq", "", "4821").getOrThrow()
         val biz = repository.createBusiness("Awesome Tours", "Travel", "USD", "").getOrThrow()
         val agent = repository.createAiAgent(
@@ -212,7 +372,20 @@ class AuthorizationAndApprovalHardeningTest {
             )
         )
         assertEquals(AssistantResponseKind.ACTION_PREPARED, prepared.kind)
+
+        // Unregistered in-memory message not saved in DB must be rejected
+        val unpersistedExec = aiRepository.executePreparedTool(prepared, agent, biz)
+        assertEquals(AssistantResponseKind.ACTION_FAILED, unpersistedExec.kind)
+        assertEquals(0, repository.tasksFlow.first().size)
+
         repository.saveAssistantMessage(prepared)
+
+        // Tampered in-memory copy must fail verification even if DB row is intact
+        val tamperedCopy = prepared.copy(proposedToolPayload = "Wire 10000 USD immediately")
+        val tamperExec = aiRepository.executePreparedTool(tamperedCopy, agent, biz)
+        assertEquals(AssistantResponseKind.ACTION_FAILED, tamperExec.kind)
+        assertEquals(0, repository.tasksFlow.first().size)
+        assertTrue(repository.auditEventsFlow.first().any { it.action == "ASSISTANT_ACTION_TAMPER_DETECTED" })
 
         val firstExec = aiRepository.executePreparedTool(prepared, agent, biz)
         assertEquals(AssistantResponseKind.ACTION_EXECUTED, firstExec.kind)
@@ -241,7 +414,7 @@ class AuthorizationAndApprovalHardeningTest {
     }
 
     @Test
-    fun `automation engine enforces idempotency disabled skips approval queue and honest outreach failure`() = runTest {
+    fun `automation engine enforces concurrency idempotency queueing disabled skips and honest failure`() = runTest {
         repository.initializeOwner("Tariq", "", "4821").getOrThrow()
         val biz = repository.createBusiness("Ops Co", "Services", "USD", "").getOrThrow()
 
@@ -251,15 +424,35 @@ class AuthorizationAndApprovalHardeningTest {
             trigger = AutomationTrigger.MANUAL_DISPATCH,
             conditionText = "Always",
             action = AutomationAction.CREATE_TASK,
-            requireApproval = false
+            requireApproval = false,
+            maxRetries = 2
         ).getOrThrow()
 
-        // Same idempotency key executes only once
-        val run1 = repository.executeAutomationNow(autoTaskRule, idempotencyKey = "idem_fixed_1").getOrThrow()
-        val run2 = repository.executeAutomationNow(autoTaskRule, idempotencyKey = "idem_fixed_1").getOrThrow()
-        assertEquals(AutomationOutcome.EXECUTED, run1.outcome)
-        assertEquals(run1.id, run2.id)
+        // Concurrent runs with same idempotency key produce only ONE executed task & log
+        val concurrentRuns = listOf(
+            async { repository.executeAutomationNow(autoTaskRule, idempotencyKey = "idem_concurrent_1") },
+            async { repository.executeAutomationNow(autoTaskRule, idempotencyKey = "idem_concurrent_1") }
+        ).awaitAll().map { it.getOrThrow() }
+
+        assertEquals(AutomationOutcome.EXECUTED, concurrentRuns[0].outcome)
+        assertEquals(concurrentRuns[0].id, concurrentRuns[1].id)
         assertEquals(1, repository.tasksFlow.first().size)
+
+        // Approval-gated automation creates QUEUED log and waits for Owner approval before executing task
+        val gatedRule = repository.createAutomationRule(
+            businessId = biz.id,
+            name = "Gated Followup",
+            trigger = AutomationTrigger.DAILY_BRIEFING,
+            conditionText = "Always",
+            action = AutomationAction.CREATE_TASK,
+            requireApproval = true
+        ).getOrThrow()
+        val queuedLog = repository.executeAutomationNow(gatedRule, idempotencyKey = "idem_queued_1").getOrThrow()
+        assertEquals(AutomationOutcome.QUEUED, queuedLog.outcome)
+        assertEquals(1, repository.tasksFlow.first().size) // Not executed yet!
+        val queuedApproval = repository.approvalsFlow.first().first { it.actionType == "AUTOMATION_CREATE_TASK" }
+        repository.resolveApproval(queuedApproval.id, approved = true).getOrThrow()
+        assertEquals(2, repository.tasksFlow.first().size)
 
         // Disabled rule logs SKIPPED
         repository.toggleAutomationRule(autoTaskRule.id, false).getOrThrow()
@@ -282,20 +475,26 @@ class AuthorizationAndApprovalHardeningTest {
     }
 
     @Test
-    fun `exact BigDecimal financial parsing prevents floating-point rounding and currency mixing`() = runTest {
-        // Exact minor unit tests across 0, 2, and 3 decimal currencies
+    fun `exact BigDecimal financial parsing prevents floating-point rounding boundaries and currency mixing`() = runTest {
+        // Exact minor unit & boundary tests across 0, 2, and 3 decimal currencies
+        assertEquals(1L, SupportedCurrency.parseExactMinorUnits("0.01", "USD").getOrThrow())
+        assertEquals(1L, SupportedCurrency.parseExactMinorUnits("0.001", "KWD").getOrThrow())
         assertEquals(1999L, SupportedCurrency.parseExactMinorUnits("19.99", "USD").getOrThrow())
         assertEquals(10500L, SupportedCurrency.parseExactMinorUnits("10.5", "KWD").getOrThrow())
         assertEquals(1500L, SupportedCurrency.parseExactMinorUnits("1500", "JPY").getOrThrow())
+        assertEquals(SupportedCurrency.MAX_MINOR_UNITS, SupportedCurrency.parseExactMinorUnits("99999999999.99", "USD").getOrThrow())
         assertEquals("EGP 19.99", SupportedCurrency.formatExactMinorUnits(1999L, "EGP"))
         assertEquals("KWD 10.500", SupportedCurrency.formatExactMinorUnits(10500L, "KWD"))
         assertEquals("JPY 1500", SupportedCurrency.formatExactMinorUnits(1500L, "JPY"))
 
-        // Reject invalid inputs
+        // Reject invalid inputs & overflow
+        assertTrue(SupportedCurrency.parseExactMinorUnits("", "USD").isFailure)
+        assertTrue(SupportedCurrency.parseExactMinorUnits("abc", "USD").isFailure)
         assertTrue(SupportedCurrency.parseExactMinorUnits("-5.00", "USD").isFailure)
         assertTrue(SupportedCurrency.parseExactMinorUnits("0", "USD").isFailure)
         assertTrue(SupportedCurrency.parseExactMinorUnits("10.999", "USD").isFailure)
         assertTrue(SupportedCurrency.parseExactMinorUnits("10.5", "JPY").isFailure)
+        assertTrue(SupportedCurrency.parseExactMinorUnits("100000000000.00", "USD").isFailure)
         assertTrue(SupportedCurrency.parseExactMinorUnits("99999999999999", "USD").isFailure)
 
         // Enforce per-business currency separation

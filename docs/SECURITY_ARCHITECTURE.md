@@ -1,24 +1,28 @@
 # BizChefs One — Security Architecture & Trust Boundaries
 
 ## 1. Local Vault vs. Cloud Identity Distinction
-BizChefs One currently operates in **Local Vault Mode**. A locally stored PIN protects access to the application on the physical device, **not** server-grade identity authentication across external services. Cloud authentication (e.g., Firebase Auth / OAuth) is not enabled.
+- BizChefs One currently operates strictly in **Local Vault Mode** (`VaultPreferences`).
+- A locally stored PIN protects access to the workspace on the physical device; it is **not** server-grade multi-user authentication or remote identity federation. Cloud identity (e.g., OAuth2 / Firebase Auth) is not configured in this build.
+- Because the app is single-device local-first, a local attacker with full root access to device storage who defeats the Android Keystore or manipulates SQLite could inspect or modify local tables; runtime controls mitigate logic bypasses and detect payload tampering at execution time.
 
 ## 2. Owner PIN Protection & Keystore Sealing
-- **KDF:** `PBKDF2WithHmacSHA256` (`PinKeyDerivator.ALGO_PBKDF2_V2`), `120,000` default iterations, 256-bit output, unique 16-byte `SecureRandom` salt per workspace, constant-time comparison (`MessageDigest.isEqual`), `CharArray` zeroing after use.
-- **Backward Compatibility:** Existing v1 vaults (`SHA-256` + salt) verify transparently on unlock and automatically upgrade in-place to `PBKDF2-HMAC-SHA256-v2`.
-- **AndroidKeyStore Encryption:** `AndroidKeystoreCryptoBox` seals PBKDF2 verifier JSON, owner email, and brute-force lockout metadata with 256-bit `AES/GCM/NoPadding` (`128`-bit tag, randomized IV) before persistence to `bizchefs_owner_vault`.
-- **Throttling & Anti-Restart Brute Force:** After 3 failed attempts, progressive lockouts (`15s`, `30s`, `60s`, `300s`, `900s`) are encrypted and persisted using both wall-clock epoch and `SystemClock.elapsedRealtime()`.
-- **Session Lifecycle:** `isUnlocked` is strictly in-memory (`MutableStateFlow(false)`). Process restarts never inherit an unlocked session. `MainActivity` locks on background (`onStop`, configurable) and `BizChefsApp` locks after configurable inactivity (`1m`, `5m`, `15m`).
+- **KDF:** `PBKDF2WithHmacSHA256` (`PinKeyDerivator.ALGO_PBKDF2_V2`), `120,000` default iterations, 256-bit derived key, unique 16-byte `SecureRandom` salt per owner workspace, constant-time comparison (`MessageDigest.isEqual`), and `CharArray` zeroing in `finally` blocks.
+- **Backward Compatibility:** Legacy v1 vaults (`SHA-256` + salt) verify transparently on valid unlock and immediately upgrade in-place to `PBKDF2-HMAC-SHA256-v2` while scrubbing plaintext legacy keys.
+- **AndroidKeyStore Encryption:** `AndroidKeystoreCryptoBox` encrypts the PBKDF2 verifier JSON, owner email, and brute-force lockout metadata using `AES/GCM/NoPadding` (256-bit non-exportable hardware-backed key where supported, 128-bit authentication tag, randomized IV).
+- **Brute-Force Throttling:** After 3 invalid attempts, progressive lockouts (`15s`, `30s`, `60s`, `300s`, `900s`) are encrypted and persisted in `bizchefs_owner_vault` using both wall-clock epoch and monotonic `SystemClock.elapsedRealtime()`. Lockouts survive process restarts.
+- **In-Memory Session Lifecycle:** `isUnlocked` lives solely in memory (`MutableStateFlow(false)`). App restarts always boot locked; `MainActivity` locks on background transitions (`onStop`, respecting one-shot system intent handoff suppression), and `BizChefsApp` locks after inactivity timeout (`1m`, `5m`, `15m`).
 
-## 3. Company Isolation & Authorization Guard
+## 3. Repository Authorization, Flow Gating & Company Isolation
 - `AuthorizationGuard` enforces:
-  - Unlocked owner session check on every repository mutation and data-flow subscription (`emptyList()` emitted while locked).
-  - Ownership verification (`business.ownerId == session.ownerId`) and active status verification.
-  - Business AI agent boundary (`agent.businessId == targetBusinessId`), stripping `CROSS_BUSINESS_READ` from business-scoped agents.
-  - Execution-time re-verification of agent `ACTIVE` status and required `AgentPermission`.
-  - Append-only audit trail (`OnConflictStrategy.ABORT`, no delete/update DAO methods) with `scrubForAudit()` redacting sensitive key/value patterns.
+  - Unlocked owner session check on every repository write and flow (`emptyList()` emitted across all workspace flows when locked).
+  - Tenant ownership (`business.ownerId == session.ownerId`) and active status verification (`allowInactive = false` on new writes; deactivated businesses retain preserved ledger and audit history accessible to their owner).
+  - Business AI agent boundary (`agent.businessId == targetBusinessId`), stripping `CROSS_BUSINESS_READ` from business-scoped agents and scoping `approvalsFlow`, `tasksFlow`, `auditEventsFlow`, and `observeConversation` against owned businesses and owned agents.
+  - Execution-time re-verification of agent `ACTIVE` status, business active status, and required `AgentPermission`.
+  - Append-only audit trail (`AuditEventDao` with `OnConflictStrategy.ABORT`, no update/delete methods) and `scrubForAudit()` redacting PIN, token, password, and verifier patterns.
 
-## 4. Atomic Approvals & Automation Reliability
-- `ApprovalRequestDao.resolveIfPending` performs conditional atomic `UPDATE ... WHERE id = :id AND status = 'PENDING'` inside `db.withTransaction`.
-- Approvals verify `actionId` uniqueness, expiration (`expiresAt`), `payloadHash` (`SHA-256`), agent permission/status, and supported executor before state transition.
-- Automation rules run behind per-rule `Mutex`, idempotency keys, bounded retries (`maxRetries`), explicit `AutomationOutcome` (`QUEUED`, `EXECUTED`, `FAILED`, `SKIPPED`), and never fabricate external outreach success.
+## 4. Approval Integrity, Assistant Action Verification & Migration Safety
+- **Atomic State Transition:** `ApprovalRequestDao.resolveIfPending` executes `UPDATE approval_requests SET ... WHERE id = :id AND status = 'PENDING'` inside `db.withTransaction`.
+- **Anti-Tamper & Legacy Blocking:** Approvals validate `actionId` uniqueness, expiration (`expiresAt`), non-blank SHA-256 `payloadHash`, active agent permissions, and supported local executor before transition. Migrated v1 `PENDING` approvals (`legacy_act_*` / `legacy_unhashed_*`) are marked `EXPIRED` during `MIGRATION_1_2` with a `LEGACY_PENDING_APPROVAL_EXPIRED` audit entry and are permanently rejected by `resolveApproval`.
+- **Assistant Prepared Tool Integrity:** `executePreparedAssistantAction` and `declinePreparedAssistantAction` load the authoritative `assistant_messages` row from Room, reject missing `actionId`/`payloadHash` or caller/DB payload mismatches, and atomically claim `actionResolved = 0 -> 1` inside a database transaction.
+- **Migration Data Preservation:** `MIGRATION_1_2` never toggles `PRAGMA foreign_keys` inside transactions, validates `PRAGMA foreign_key_check` + `PRAGMA integrity_check`, quarantines unrepairable orphan rows verbatim in `legacy_quarantine` (without fabricating parents or elevating orphaned business agents to global scope), and logs repaired `SET NULL` records.
+- **Automation Reliability:** Rules serialize behind per-rule `Mutex`, verify `idempotencyKey`, support bounded `maxRetries` atomically with `lastRunAt` and `AutomationLog` persistence, and record honest `FAILED` outcomes for unimplemented external transports.

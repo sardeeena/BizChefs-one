@@ -1,10 +1,10 @@
-# BizChefs One — Fresh-Installation Database Schema (Room v2)
+# BizChefs One — Database Schema & Migration Reference (Room v2)
 
 - **Database Name:** `bizchefs_one_vault.db`
 - **Room Version:** `2`
-- **Identity Hash (`2.json`):** `2c8b0e3f2ba57bc3a879eb87aee184d8`
+- **Identity Hash (`2.json`):** `9b128c0e5c309045fd60322bf6fff012`
 - **Schema Export Path:** `app/schemas/com.example.data.local.BizChefsDatabase/2.json`
-- **Foreign Key Enforcement:** `PRAGMA foreign_keys = ON` enforced on `RoomDatabase.Callback.onOpen`
+- **Foreign Key Enforcement:** `PRAGMA foreign_keys = ON` enforced in `RoomDatabase.Callback.onOpen` (outside migration transactions)
 - **Destructive Migrations:** Forbidden (`fallbackToDestructiveMigration` is NOT used). Upgrade path `1 -> 2` is implemented non-destructively in `BizChefsDatabase.MIGRATION_1_2`.
 
 ---
@@ -26,6 +26,7 @@
 | `automation_logs` | `id` | `ruleId` -> `automation_rules(id)` (`CASCADE`), `businessId` -> `businesses(id)` (`RESTRICT`) | `(ruleId, timestamp)`, `(businessId)`, `(idempotencyKey)` |
 | `channel_configs` | `channelName` | None (provider handoff configuration) | PK on `channelName` |
 | `assistant_messages` | `id` | `agentId` -> `ai_agents(id)` (`SET NULL`), `businessId` -> `businesses(id)` (`SET NULL`) | `(conversationKey, createdAt)`, `(agentId)`, `(businessId)` |
+| `legacy_quarantine` | `id` | Immutable migration quarantine/repair log | `(sourceTable, sourceRowId)`, `(resolution)` |
 
 ---
 
@@ -238,15 +239,48 @@ CREATE TABLE IF NOT EXISTS `assistant_messages` (
 CREATE INDEX IF NOT EXISTS `index_assistant_messages_conversationKey_createdAt` ON `assistant_messages` (`conversationKey`, `createdAt`);
 CREATE INDEX IF NOT EXISTS `index_assistant_messages_agentId` ON `assistant_messages` (`agentId`);
 CREATE INDEX IF NOT EXISTS `index_assistant_messages_businessId` ON `assistant_messages` (`businessId`);
+
+CREATE TABLE IF NOT EXISTS `legacy_quarantine` (
+    `id` TEXT NOT NULL,
+    `sourceTable` TEXT NOT NULL,
+    `sourceRowId` TEXT NOT NULL,
+    `missingParentTable` TEXT NOT NULL,
+    `missingParentId` TEXT,
+    `resolution` TEXT NOT NULL,
+    `reason` TEXT NOT NULL,
+    `rawRowPayload` TEXT NOT NULL,
+    `quarantinedAt` INTEGER NOT NULL,
+    PRIMARY KEY(`id`)
+);
+CREATE INDEX IF NOT EXISTS `index_legacy_quarantine_sourceTable_sourceRowId` ON `legacy_quarantine` (`sourceTable`, `sourceRowId`);
+CREATE INDEX IF NOT EXISTS `index_legacy_quarantine_resolution` ON `legacy_quarantine` (`resolution`);
 ```
 
-## 3. Financial Minor-Unit Representation
-`financial_records.amountCents` stores exact integer minor units parsed via `java.math.BigDecimal` (`SupportedCurrency.parseExactMinorUnits`):
-- 2 decimal currencies (`USD`, `EGP`, `AED`, `SAR`, `EUR`, `GBP`): `10.50` -> `1050`
-- 3 decimal currencies (`KWD`): `10.500` -> `10500`
-- 0 decimal currencies (`JPY`): `1050` -> `1050`
-- Each `FinancialRecord` currency must match the parent `Business.currency` ISO-4217 code.
+---
 
-## 4. DataStore Separation & Backup Exclusions
-- `datastore/bizchefs_owner_vault.preferences_pb` (AndroidKeyStore AES-GCM sealed PBKDF2 PIN verifier, email, lockout state) and `database/*` are **excluded** from Android cloud backup and device-to-device transfer in `backup_rules.xml` and `data_extraction_rules.xml`.
-- `datastore/ui_preferences.preferences_pb` stores strictly non-sensitive UI settings (`language`, `ttsEnabled`, `selectedBusinessId`, `inactivityTimeoutMs`, `lockOnBackground`).
+## 3. v1 -> v2 Migration Sequence, Orphan Policy & Verification
+
+1. **Transaction-Safe Execution Order:**
+   - `MIGRATION_1_2` runs inside Room's single SQLite migration transaction and **never** attempts to toggle `PRAGMA foreign_keys` inside that transaction (SQLite ignores `PRAGMA foreign_keys = OFF/ON` inside active transactions).
+   - Tables are rebuilt in strict parent-before-child topological order (`legacy_quarantine` -> `owner_workspaces` -> `businesses` -> `business_members` -> `ai_agents` -> `business_tasks` -> `approval_requests` -> `financial_records` -> `notifications` -> `audit_events` -> `automation_rules` -> `automation_logs` -> `assistant_messages`).
+   - At completion, `MIGRATION_1_2` executes both `PRAGMA foreign_key_check` (must return 0 rows) and `PRAGMA integrity_check` (must return `ok`). If any step throws or validation fails, Room rolls back the entire transaction cleanly leaving the database intact at v1.
+2. **Zero Silent Data Loss (`legacy_quarantine`):**
+   - **Quarantined (`resolution = 'QUARANTINED'`):** Orphaned rows that cannot satisfy strict `RESTRICT` FKs without fabricating parents (`businesses` with blank `ownerId`, `business_members` missing `businesses`, `ai_agents` missing `owner_workspaces` or referencing missing `businesses`, `business_tasks` referencing missing `businesses`, `approval_requests` missing `businesses`/`ai_agents`, `financial_records` missing `businesses`, `automation_rules` missing `businesses`, `automation_logs` missing `automation_rules`/`businesses`) are preserved verbatim in `legacy_quarantine` with original row ID, missing parent table/ID, reason, and raw field payload.
+   - **Never Escalate Scope:** Orphaned business-scoped `ai_agents`, `business_tasks`, and `automation_rules` are **never** converted to global (`businessId = NULL`) Personal Operator scope.
+   - **Repaired Nullable Relations (`resolution = 'REPAIRED_SET_NULL'`):** Rows with `ON DELETE SET NULL` FKs (`business_tasks.assignedAgentId`, `notifications.businessId`, `assistant_messages.agentId`/`businessId`) or immutable `audit_events` referencing a deleted/missing `businessId` are cleared to `NULL` while simultaneously recording a `REPAIRED_SET_NULL` snapshot in `legacy_quarantine` (and appending `[Orphaned v1 businessId=...]` to `audit_events.details`).
+3. **Legacy Approval Invalidation:**
+   - Migrated v1 `approval_requests` with `status = 'PENDING'` lack cryptographic `actionId`/`payloadHash`. `MIGRATION_1_2` marks them `status = 'EXPIRED'`, `expiresAt = createdAt`, `resolvedBy = 'system_migration_1_2'`, `executionOutcome = 'MIGRATION_INVALIDATED_UNVERIFIED_LEGACY'`, preserves historical non-pending statuses with `LEGACY_HISTORICAL_<STATUS>`, and writes a `LEGACY_PENDING_APPROVAL_EXPIRED` record into `audit_events`.
+   - `BizChefsRepository.resolveApproval` rejects any `legacy_act_*` / `legacy_unhashed_*` row with `SecurityException` even if status or expiration is later modified.
+
+---
+
+## 4. Financial Minor-Unit Representation & Backup Exclusions
+- `financial_records.amountCents` stores exact integer minor units parsed via `java.math.BigDecimal` (`SupportedCurrency.parseExactMinorUnits`): 2 decimals (`USD`, `EGP`, `AED`, `SAR`, `EUR`, `GBP`), 3 decimals (`KWD`), 0 decimals (`JPY`). Each entry must match its parent `Business.currency`.
+- `datastore/bizchefs_owner_vault.preferences_pb` and `database/*` are excluded from Android cloud backup and device-to-device transfer in `backup_rules.xml` and `data_extraction_rules.xml`.
+- `datastore/ui_preferences.preferences_pb` stores non-sensitive UI settings (`language`, `ttsEnabled`, `selectedBusinessId`, `inactivityTimeoutMs`, `lockOnBackground`).
+
+## 5. Verification Commands
+- Compile debug APK & regenerate Room schemas: `gradle :app:assembleDebug`
+- Run JVM, Robolectric, Security, Migration & Approval tests: `gradle :app:testDebugUnitTest`
+- Run Android Lint: `gradle :app:lintDebug`
+- CI emulator instrumented suite (requires emulator/KVM in GitHub Actions): `./gradlew :app:connectedDebugAndroidTest`

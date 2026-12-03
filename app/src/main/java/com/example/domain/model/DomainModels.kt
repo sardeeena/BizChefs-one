@@ -412,3 +412,20 @@ data class AssistantMessage(
     val actionResolved: Boolean = false,
     val createdAt: Long
 )
+
+enum class QuarantineResolution {
+    QUARANTINED,
+    REPAIRED_SET_NULL
+}
+
+data class LegacyQuarantineRecord(
+    val id: String,
+    val sourceTable: String,
+    val sourceRowId: String,
+    val missingParentTable: String,
+    val missingParentId: String?,
+    val resolution: QuarantineResolution,
+    val reason: String,
+    val rawRowPayload: String,
+    val quarantinedAt: Long
+)
