@@ -725,6 +725,16 @@ class BizChefsRepository(
                     allowInactive = true
                 )
             }
+            if (task.assignedAgentId != null) {
+                val assignedAgent = db.aiAgentDao().getById(task.assignedAgentId)
+                    ?: return Result.failure(IllegalStateException("Assigned agent no longer exists."))
+                if (assignedAgent.ownerId != session.ownerId) {
+                    return Result.failure(SecurityException("Cross-tenant task modification denied."))
+                }
+                if (assignedAgent.businessId != null && assignedAgent.businessId != task.businessId) {
+                    return Result.failure(SecurityException("Task and assigned agent business scopes do not match."))
+                }
+            }
             db.withTransaction {
                 val updated = db.businessTaskDao().updateStatus(taskId, status.name)
                 check(updated == 1) { "Task update failed." }
@@ -882,6 +892,12 @@ class BizChefsRepository(
                 val req = db.approvalRequestDao().getById(approvalId)
                     ?: return@withTransaction IllegalArgumentException("Approval request not found.")
                 loadedBusinessId = req.businessId
+                // A nullable businessId represents an owner-level record, not an unowned
+                // approval. Verify its agent before ANY transition (including reject/expire).
+                val requestAgent = db.aiAgentDao().getById(req.agentId)
+                if (requestAgent == null || requestAgent.ownerId != session.ownerId) {
+                    return@withTransaction SecurityException("Cross-tenant approval access denied.")
+                }
                 if (req.businessId != null) {
                     try {
                         AuthorizationGuard.requireBusinessOwnedAndActive(
@@ -1125,6 +1141,10 @@ class BizChefsRepository(
                     kind = AssistantResponseKind.ACTION_FAILED,
                     createdAt = now
                 )
+
+            if (dbMsg.agentId != agent.id) {
+                throw SecurityException("Prepared action agent identity mismatch.")
+            }
 
             val targetBizId = agent.businessId ?: dbMsg.businessId ?: activeBusiness?.id
 

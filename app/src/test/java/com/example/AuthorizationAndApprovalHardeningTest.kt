@@ -145,11 +145,31 @@ class AuthorizationAndApprovalHardeningTest {
         assertEquals(listOf(myBiz.id), repository.businessesFlow.first().map { it.id })
         assertFalse(repository.approvalsFlow.first().any { it.id == "apr_b" })
 
-        // Unlocked Owner A cannot mutate Owner B's business, agent, or approval
+        // Seed a personal task linked to a foreign owner's agent. The row has no businessId,
+        // so mutation must validate the assigned agent's owner rather than trusting NULL scope.
+        db.businessTaskDao().upsert(
+            com.example.data.local.BusinessTaskEntity(
+                id = "tsk_b",
+                businessId = null,
+                assignedAgentId = "ag_b",
+                title = "Foreign personal task",
+                notes = "",
+                status = TaskStatus.PENDING.name,
+                priority = TaskPriority.HIGH.name,
+                dueAt = now + 60_000L,
+                createdAt = now
+            )
+        )
+
+        // Unlocked Owner A cannot mutate Owner B's business, agent, approval, or agent-linked task.
         assertTrue(repository.createTask("biz_b", null, "Cross tenant", "", TaskPriority.HIGH).isFailure)
         assertTrue(repository.logFinancialRecord("biz_b", LedgerEntryType.REVENUE, "Hack", "10.00", "USD").isFailure)
         assertTrue(repository.toggleAgentStatus("ag_b").isFailure)
         assertTrue(repository.resolveApproval("apr_b", approved = true).isFailure)
+        assertTrue(repository.resolveApproval("apr_b", approved = false).isFailure)
+        assertEquals(ApprovalStatus.PENDING.name, db.approvalRequestDao().getById("apr_b")!!.status)
+        assertTrue(repository.updateTaskStatus("tsk_b", TaskStatus.COMPLETED).isFailure)
+        assertEquals(TaskStatus.PENDING.name, db.businessTaskDao().getById("tsk_b")!!.status)
         assertTrue(repository.createTask(myBiz.id, myAgent.id, "Owned task", "", TaskPriority.LOW).isSuccess)
 
         // Lock workspace -> ALL read flows emit emptyList() and ALL writes fail
@@ -379,6 +399,19 @@ class AuthorizationAndApprovalHardeningTest {
         assertEquals(0, repository.tasksFlow.first().size)
 
         repository.saveAssistantMessage(prepared)
+
+        // A different authorized agent must not be able to execute another agent's prepared action.
+        val alternateAgent = repository.createAiAgent(
+            businessId = biz.id,
+            name = "Alternate Operator",
+            role = AgentRole.OPERATIONS_MANAGER,
+            responsibilities = "Alternate",
+            permissions = setOf(AgentPermission.CREATE_TASKS),
+            requireApproval = false
+        ).getOrThrow()
+        val substitutedAgentExec = repository.executePreparedAssistantAction(prepared, alternateAgent, biz)
+        assertEquals(AssistantResponseKind.ACTION_FAILED, substitutedAgentExec.kind)
+        assertEquals(0, repository.tasksFlow.first().size)
 
         // Tampered in-memory copy must fail verification even if DB row is intact
         val tamperedCopy = prepared.copy(proposedToolPayload = "Wire 10000 USD immediately")
