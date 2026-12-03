@@ -24,7 +24,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AssistantMessageEntity::class,
         LegacyQuarantineEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class BizChefsDatabase : RoomDatabase() {
@@ -830,6 +830,48 @@ abstract class BizChefsDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Non-destructive upgrade from the previously released Room v2 schema (13 entities)
+         * to v3 (14 entities). Existing v2 tables and rows are deliberately untouched.
+         */
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `legacy_quarantine` (
+                        `id` TEXT NOT NULL,
+                        `sourceTable` TEXT NOT NULL,
+                        `sourceRowId` TEXT NOT NULL,
+                        `missingParentTable` TEXT NOT NULL,
+                        `missingParentId` TEXT,
+                        `resolution` TEXT NOT NULL,
+                        `reason` TEXT NOT NULL,
+                        `rawRowPayload` TEXT NOT NULL,
+                        `quarantinedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_legacy_quarantine_sourceTable_sourceRowId` ON `legacy_quarantine` (`sourceTable`, `sourceRowId`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_legacy_quarantine_resolution` ON `legacy_quarantine` (`resolution`)"
+                )
+
+                db.query("PRAGMA foreign_key_check").use { cursor ->
+                    check(!cursor.moveToFirst()) {
+                        "Foreign key integrity check failed during migration 2 -> 3."
+                    }
+                }
+                db.query("PRAGMA integrity_check").use { cursor ->
+                    check(cursor.moveToFirst() && cursor.getString(0).equals("ok", ignoreCase = true)) {
+                        "SQLite integrity_check failed during migration 2 -> 3."
+                    }
+                }
+            }
+        }
+
         fun getInstance(context: Context): BizChefsDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -837,7 +879,7 @@ abstract class BizChefsDatabase : RoomDatabase() {
                     BizChefsDatabase::class.java,
                     "bizchefs_one_vault.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .addCallback(object : Callback() {
                         override fun onOpen(db: SupportSQLiteDatabase) {
                             super.onOpen(db)
