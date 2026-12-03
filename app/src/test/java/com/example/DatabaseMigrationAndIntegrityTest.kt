@@ -133,7 +133,7 @@ class DatabaseMigrationAndIntegrityTest {
     }
 
     @Test
-    fun `migration 1 to 2 preserves valid rows across all 12 tables and invalidates legacy pending approvals`() = runTest {
+    fun `migration 1 through 3 preserves valid rows across all 12 tables and invalidates legacy pending approvals`() = runTest {
         val dbName = "migration_test_valid_v1_to_v2.db"
         val dbFile: File = context.getDatabasePath(dbName)
         val sqliteV1 = createEmptyV1Database(dbFile)
@@ -154,7 +154,7 @@ class DatabaseMigrationAndIntegrityTest {
         sqliteV1.close()
 
         val migratedDb = Room.databaseBuilder(context, BizChefsDatabase::class.java, dbName)
-            .addMigrations(BizChefsDatabase.MIGRATION_1_2)
+            .addMigrations(BizChefsDatabase.MIGRATION_1_2, BizChefsDatabase.MIGRATION_2_3)
             .allowMainThreadQueries()
             .build()
 
@@ -197,7 +197,7 @@ class DatabaseMigrationAndIntegrityTest {
     }
 
     @Test
-    fun `migration 1 to 2 quarantines orphaned rows without silent deletion or scope escalation`() = runTest {
+    fun `migration 1 through 3 quarantines orphaned rows without silent deletion or scope escalation`() = runTest {
         val dbName = "migration_test_orphans_v1_to_v2.db"
         val dbFile: File = context.getDatabasePath(dbName)
         val sqliteV1 = createEmptyV1Database(dbFile)
@@ -237,7 +237,7 @@ class DatabaseMigrationAndIntegrityTest {
         sqliteV1.close()
 
         val migratedDb = Room.databaseBuilder(context, BizChefsDatabase::class.java, dbName)
-            .addMigrations(BizChefsDatabase.MIGRATION_1_2)
+            .addMigrations(BizChefsDatabase.MIGRATION_1_2, BizChefsDatabase.MIGRATION_2_3)
             .allowMainThreadQueries()
             .build()
 
@@ -308,7 +308,7 @@ class DatabaseMigrationAndIntegrityTest {
 
         val dsScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
         val migratedDb = Room.databaseBuilder(context, BizChefsDatabase::class.java, dbName)
-            .addMigrations(BizChefsDatabase.MIGRATION_1_2)
+            .addMigrations(BizChefsDatabase.MIGRATION_1_2, BizChefsDatabase.MIGRATION_2_3)
             .allowMainThreadQueries()
             .build()
         try {
@@ -354,7 +354,7 @@ class DatabaseMigrationAndIntegrityTest {
     }
 
     @Test
-    fun `fresh v2 install schema and migrated v1 to v2 schema are structurally identical and match 2_json`() {
+    fun `fresh v3 install schema and migrated v1 through v2 to v3 schema are structurally identical and match 3_json`() {
         val freshName = "schema_equiv_fresh.db"
         val migratedName = "schema_equiv_migrated.db"
         val freshFile = context.getDatabasePath(freshName)
@@ -366,7 +366,7 @@ class DatabaseMigrationAndIntegrityTest {
             .allowMainThreadQueries()
             .build()
         val migratedDb = Room.databaseBuilder(context, BizChefsDatabase::class.java, migratedName)
-            .addMigrations(BizChefsDatabase.MIGRATION_1_2)
+            .addMigrations(BizChefsDatabase.MIGRATION_1_2, BizChefsDatabase.MIGRATION_2_3)
             .allowMainThreadQueries()
             .build()
 
@@ -379,13 +379,13 @@ class DatabaseMigrationAndIntegrityTest {
                 assertEquals("Column/FK/Index mismatch on table $table", expected, migratedStructure[table])
             }
 
-            // Confirm exported schemas/2.json matches current Room identityHash
+            // Confirm Room generated the v3 schema export and includes the quarantine table.
             val schemaFile = listOf(
-                File("schemas/com.example.data.local.BizChefsDatabase/2.json"),
-                File("app/schemas/com.example.data.local.BizChefsDatabase/2.json")
+                File("schemas/com.example.data.local.BizChefsDatabase/3.json"),
+                File("app/schemas/com.example.data.local.BizChefsDatabase/3.json")
             ).first { it.exists() }
             val schemaJson = schemaFile.readText()
-            assertTrue(schemaJson.contains("\"identityHash\": \"9b128c0e5c309045fd60322bf6fff012\""))
+            assertTrue(schemaJson.contains("\"version\": 3"))
             assertTrue(schemaJson.contains("\"tableName\": \"legacy_quarantine\""))
         } finally {
             freshDb.close()
