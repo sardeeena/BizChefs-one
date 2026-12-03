@@ -400,6 +400,19 @@ class AuthorizationAndApprovalHardeningTest {
 
         repository.saveAssistantMessage(prepared)
 
+        // A different authorized agent must not be able to execute another agent's prepared action.
+        val alternateAgent = repository.createAiAgent(
+            businessId = biz.id,
+            name = "Alternate Operator",
+            role = AgentRole.OPERATIONS_MANAGER,
+            responsibilities = "Alternate",
+            permissions = setOf(AgentPermission.CREATE_TASKS),
+            requireApproval = false
+        ).getOrThrow()
+        val substitutedAgentExec = repository.executePreparedAssistantAction(prepared, alternateAgent, biz)
+        assertEquals(AssistantResponseKind.ACTION_FAILED, substitutedAgentExec.kind)
+        assertEquals(0, repository.tasksFlow.first().size)
+
         // Tampered in-memory copy must fail verification even if DB row is intact
         val tamperedCopy = prepared.copy(proposedToolPayload = "Wire 10000 USD immediately")
         val tamperExec = aiRepository.executePreparedTool(tamperedCopy, agent, biz)
