@@ -10,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -38,6 +39,7 @@ import com.example.ui.theme.GoldContainerDark
 import com.example.ui.theme.MutedSlate
 import com.example.ui.viewmodel.AssistantViewModel
 import com.example.ui.viewmodel.MainViewModel
+import kotlinx.coroutines.delay
 import java.util.Locale
 
 object AppRoutes {
@@ -79,6 +81,13 @@ fun BizChefsApp(container: AppContainer) {
         }
     )
     val state by mainViewModel.uiState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(state.session.isUnlocked) {
+        while (state.session.isUnlocked) {
+            delay(15_000L)
+            mainViewModel.checkInactivityTimeout()
+        }
+    }
 
     val isArabic = state.session.language == AppLanguage.ARABIC
     val baseContext = LocalContext.current
@@ -149,6 +158,7 @@ private fun AuthenticatedShell(
     }
 
     fun navigateTop(route: String) {
+        mainViewModel.recordUserActivity()
         navController.navigate(route) {
             popUpTo(navController.graph.findStartDestination().id) {
                 saveState = true
@@ -162,6 +172,14 @@ private fun AuthenticatedShell(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent()
+                        mainViewModel.recordUserActivity()
+                    }
+                }
+            }
     ) {
         val useRail = maxWidth >= 600.dp
 
@@ -291,7 +309,9 @@ private fun AuthenticatedShell(
                             integrations = state.communications,
                             language = state.session.language,
                             commsRegistry = mainViewModel.commsRegistry,
-                            onSaveChannelConfig = mainViewModel::saveChannelConfig
+                            onSaveChannelConfig = mainViewModel::saveChannelConfig,
+                            onBeforeNativeHandoff = mainViewModel::suppressNextBackgroundLockForSystemIntent,
+                            onNativeHandoffLaunched = mainViewModel::recordNativeHandoffLaunched
                         )
                     }
                     composable(AppRoutes.AUTOMATION) {
@@ -307,6 +327,8 @@ private fun AuthenticatedShell(
                             state = state,
                             onOpenAgents = { navController.navigate(AppRoutes.AGENTS) },
                             onSetLanguage = mainViewModel::setLanguage,
+                            onSetInactivityTimeout = mainViewModel::setInactivityTimeoutMs,
+                            onSetLockOnBackground = mainViewModel::setLockOnBackground,
                             onLockSession = mainViewModel::lockSession
                         )
                     }

@@ -258,11 +258,5 @@ fun formatTimestamp(millis: Long): String {
     return formatter.format(Date(millis))
 }
 
-fun formatCurrencyCents(cents: Long, currency: String): String {
-    val value = cents / 100.0
-    val formatted = NumberFormat.getNumberInstance(Locale.getDefault()).apply {
-        minimumFractionDigits = 2
-        maximumFractionDigits = 2
-    }.format(value)
-    return "$currency $formatted"
-}
+fun formatCurrencyCents(cents: Long, currency: String): String =
+    com.example.domain.model.SupportedCurrency.formatExactMinorUnits(cents, currency)

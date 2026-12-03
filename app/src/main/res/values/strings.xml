@@ -75,6 +75,7 @@
     <string name="assistant_kind_executed">Executed</string>
     <string name="assistant_kind_approval">Approval Required</string>
     <string name="assistant_kind_failed">Action Failed</string>
+    <string name="assistant_kind_rejected">Cancelled</string>
     <string name="assistant_confirm_execute">Authorize &amp; Execute</string>
     <string name="assistant_decline_action">Cancel</string>
     <string name="assistant_mic_denied">Microphone permission is required for voice input.</string>

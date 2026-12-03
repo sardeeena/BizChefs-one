@@ -262,10 +262,20 @@ private fun BusinessDetailWorkspace(
                             )
                             Spacer(Modifier.height(10.dp))
                             Text(
-                                text = "Boundary Policy: Agents and staff inside '${business.name}' cannot access records from other companies.",
+                                text = "Boundary Policy: Agents and staff inside '${business.name}' cannot access records from other companies. Financial & audit history are protected against cascading deletion.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = SilverText
                             )
+                            Spacer(Modifier.height(12.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    viewModel.deactivateBusiness(business.id)
+                                    onBack()
+                                },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Text("Deactivate Workspace", color = CrimsonError)
+                            }
                         }
                     }
                 }

@@ -360,6 +360,7 @@ private fun AssistantMessageBubble(
         AssistantResponseKind.ACTION_EXECUTED -> Triple(stringResource(R.string.assistant_kind_executed), EmeraldSuccess, EmeraldContainer)
         AssistantResponseKind.APPROVAL_REQUIRED -> Triple(stringResource(R.string.assistant_kind_approval), AmberWarning, AmberContainer)
         AssistantResponseKind.ACTION_FAILED -> Triple(stringResource(R.string.assistant_kind_failed), CrimsonError, CrimsonContainer)
+        AssistantResponseKind.ACTION_REJECTED -> Triple(stringResource(R.string.assistant_kind_rejected), MutedSlate, CharcoalElevated)
     }
 
     Column(

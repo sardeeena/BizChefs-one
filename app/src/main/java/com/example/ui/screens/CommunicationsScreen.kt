@@ -27,7 +27,9 @@ fun CommunicationsScreen(
     integrations: List<CommunicationIntegration>,
     language: AppLanguage,
     commsRegistry: AndroidCommunicationRegistry,
-    onSaveChannelConfig: (CommunicationChannel, String, Boolean) -> Unit
+    onSaveChannelConfig: (CommunicationChannel, String, Boolean) -> Unit,
+    onBeforeNativeHandoff: () -> Unit = {},
+    onNativeHandoffLaunched: (CommunicationChannel) -> Unit = {}
 ) {
     val context = LocalContext.current
     val isArabic = language == AppLanguage.ARABIC
@@ -112,6 +114,19 @@ fun CommunicationsScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                 }
+                if (item.lastDispatchState != null) {
+                    StatusPill(
+                        label = when (item.lastDispatchState) {
+                            MessageDispatchState.PREPARED -> "Handoff: Prepared (Delivery Unconfirmed)"
+                            MessageDispatchState.SENT -> "Sent"
+                            MessageDispatchState.DELIVERED -> "Delivered"
+                            MessageDispatchState.FAILED -> "Failed"
+                        },
+                        color = CobaltInfo,
+                        containerColor = CobaltContainer
+                    )
+                    Spacer(Modifier.height(6.dp))
+                }
                 Text(
                     text = item.notes,
                     style = MaterialTheme.typography.bodySmall,
@@ -135,7 +150,9 @@ fun CommunicationsScreen(
                                 )
                                 if (intent != null) {
                                     try {
+                                        onBeforeNativeHandoff()
                                         context.startActivity(intent)
+                                        onNativeHandoffLaunched(item.channel)
                                         handoffError = null
                                     } catch (e: Exception) {
                                         handoffError = e.localizedMessage ?: "Unable to launch app."

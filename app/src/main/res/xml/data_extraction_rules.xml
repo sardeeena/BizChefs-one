@@ -1,19 +1,17 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  BizChefs One Data Extraction Rules (API 31+).
+  Strict Allow-List Cloud Backup & Device-to-Device Transfer:
+  - Specifying <include> switches Android extraction into strict allow-list mode:
+    ONLY non-sensitive UI preferences (datastore/ui_preferences.preferences_pb) are preserved.
+  - Authentication secrets (datastore/bizchefs_owner_vault.preferences_pb), all Room SQLite
+    databases (database/*), and SharedPreferences (sharedpref/*) are excluded by default.
 -->
 <data-extraction-rules>
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <include domain="file" path="datastore/ui_preferences.preferences_pb" />
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <include domain="file" path="datastore/ui_preferences.preferences_pb" />
     </device-transfer>
-    -->
 </data-extraction-rules>

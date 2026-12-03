@@ -111,6 +111,7 @@ class AssistantViewModel(
 
         viewModelScope.launch {
             _errorBanner.value = null
+            repository.recordUserActivity()
             val convKey = PlaceholderAiRepository.conversationKeyFor(agent)
             val userMsg = AssistantMessage(
                 id = "msg_${UUID.randomUUID().toString().take(8)}",
@@ -189,12 +190,14 @@ class AssistantViewModel(
 
     fun declinePreparedAction(message: AssistantMessage) {
         viewModelScope.launch {
-            repository.markAssistantActionResolved(message.id)
+            val res = repository.declinePreparedAssistantAction(message)
+            res.onFailure { _errorBanner.value = it.message }
         }
     }
 
     fun startVoiceInput() {
         val lang = uiState.value.language
+        repository.suppressNextBackgroundLockForSystemIntent()
         voiceController.startListening(
             language = lang,
             onResultText = { spoken -> sendDirective(spoken) },

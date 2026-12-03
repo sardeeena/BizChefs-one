@@ -29,6 +29,8 @@ fun MoreScreen(
     state: DashboardUiState,
     onOpenAgents: () -> Unit,
     onSetLanguage: (AppLanguage) -> Unit,
+    onSetInactivityTimeout: (Long) -> Unit,
+    onSetLockOnBackground: (Boolean) -> Unit,
     onLockSession: () -> Unit
 ) {
     val context = LocalContext.current
@@ -71,6 +73,12 @@ fun MoreScreen(
                     }
                     StatusPill(label = state.session.role.titleEn, color = ChampagneGold, containerColor = GoldContainerDark)
                 }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "Local Vault KDF: ${state.session.authAlgorithm.ifBlank { "PBKDF2-HMAC-SHA256-v2" }}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = EmeraldSuccess
+                )
                 Spacer(Modifier.height(12.dp))
                 OutlinedButton(
                     onClick = onLockSession,
@@ -82,6 +90,40 @@ fun MoreScreen(
                     Icon(Icons.Outlined.Lock, contentDescription = null, tint = CrimsonError)
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.auth_sign_out), color = CrimsonError)
+                }
+            }
+        }
+
+        // Session Security & Auto-Lock Controls
+        item {
+            LuxuryCard {
+                Text("Session Lock Policy", style = MaterialTheme.typography.titleMedium, color = SoftIvory)
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Lock on App Background", style = MaterialTheme.typography.bodyMedium, color = SilverText)
+                        Text("Automatically locks vault when leaving BizChefs One", style = MaterialTheme.typography.labelSmall, color = MutedSlate)
+                    }
+                    Switch(
+                        checked = state.session.lockOnBackground,
+                        onCheckedChange = onSetLockOnBackground
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("Inactivity Auto-Lock", style = MaterialTheme.typography.bodySmall, color = SilverText)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(60_000L to "1m", 5 * 60_000L to "5m", 15 * 60_000L to "15m").forEach { (ms, label) ->
+                        FilterChip(
+                            selected = state.session.inactivityTimeoutMs == ms,
+                            onClick = { onSetInactivityTimeout(ms) },
+                            label = { Text(label) }
+                        )
+                    }
                 }
             }
         }
@@ -159,10 +201,10 @@ fun MoreScreen(
                 Text(stringResource(R.string.more_architecture), style = MaterialTheme.typography.titleMedium, color = SoftIvory)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "• Persistence: Room SQLite + DataStore Vault (salted SHA-256 PIN)\n" +
+                    text = "• Persistence: Room SQLite v2 (FKs + RESTRICT ledger/audit history) + AndroidKeyStore AES-GCM sealed Vault (PBKDF2-HMAC-SHA256)\n" +
                         "• AI Layer: Decoupled AiRepository (Placeholder engine active; ready for Firebase AI Logic Gemini tool calling)\n" +
                         "• Isolation: Strict per-business scoping for tasks, ledgers, team members, and AI employees\n" +
-                        "• Voice: Android SpeechRecognizer & TextToSpeech (EN / AR)",
+                        "• Voice & Scope: Android SpeechRecognizer & TextToSpeech (EN / AR). Local PIN secures device access only, not server identity.",
                     style = MaterialTheme.typography.bodySmall,
                     color = SilverText
                 )

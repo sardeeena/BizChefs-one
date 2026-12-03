@@ -1,13 +1,14 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample backup rules file; uncomment and customize as necessary.
-   See https://developer.android.com/guide/topics/data/autobackup
-   for details.
-   Note: This file is ignored for devices older than API 31
-   See https://developer.android.com/about/versions/12/backup-restore
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  BizChefs One Backup Rules (API < 31).
+  Strict Allow-List Security Policy:
+  - Specifying <include> switches Android Auto Backup into strict allow-list mode:
+    ONLY datastore/ui_preferences.preferences_pb (language, TTS toggle, inactivity settings)
+    is eligible for backup.
+  - All other paths—including datastore/bizchefs_owner_vault.preferences_pb (PBKDF2 verifier,
+    salt, Keystore-wrapped data, lockout counters), all Room SQLite databases (database/*),
+    and SharedPreferences (sharedpref/*)—are excluded by default.
 -->
 <full-backup-content>
-    <!--
-   <include domain="sharedpref" path="."/>
-   <exclude domain="sharedpref" path="device.xml"/>
--->
+    <include domain="file" path="datastore/ui_preferences.preferences_pb" />
 </full-backup-content>

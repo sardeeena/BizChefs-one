@@ -31,8 +31,13 @@ import com.example.domain.model.OwnerSession
 import com.example.ui.components.FirebaseNoticeBanner
 import com.example.ui.components.LuxuryCard
 import com.example.ui.components.StatusPill
+import com.example.ui.theme.AmberContainer
+import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.ChampagneGold
+import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.GoldContainerDark
+import com.example.ui.theme.SilverText
+import kotlinx.coroutines.delay
 
 @Composable
 fun AuthScreen(
@@ -46,6 +51,18 @@ fun AuthScreen(
     var ownerName by remember { mutableStateOf("") }
     var ownerEmail by remember { mutableStateOf("") }
     var passcode by remember { mutableStateOf("") }
+    var nowEpochMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    val lockoutRemainingMs = session.lockoutRemainingMs(nowEpochMs)
+    val isLockedOut = session.isConfigured && lockoutRemainingMs > 0L
+
+    LaunchedEffect(session.lockoutUntilEpochMs) {
+        nowEpochMs = System.currentTimeMillis()
+        while (session.lockoutUntilEpochMs > nowEpochMs) {
+            delay(1_000L)
+            nowEpochMs = System.currentTimeMillis()
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -157,7 +174,14 @@ fun AuthScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Local device vault (PBKDF2-HMAC-SHA256 + AndroidKeyStore). Not a replacement for server-verified cloud identity.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SilverText
+                    )
+
+                    Spacer(Modifier.height(14.dp))
 
                     if (!session.isConfigured) {
                         OutlinedTextField(
@@ -194,6 +218,7 @@ fun AuthScreen(
                                 onClearError()
                             }
                         },
+                        enabled = !isLockedOut,
                         label = { Text(stringResource(R.string.auth_pin_label)) },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
@@ -203,12 +228,20 @@ fun AuthScreen(
                             .testTag("auth_pin_input")
                     )
 
-                    if (!authError.isNullOrBlank()) {
+                    if (isLockedOut) {
+                        Spacer(Modifier.height(8.dp))
+                        val secs = ((lockoutRemainingMs + 999L) / 1000L).coerceAtLeast(1L)
+                        StatusPill(
+                            label = "Throttled: wait ${secs}s (${session.failedAttempts} failed attempts)",
+                            color = AmberWarning,
+                            containerColor = AmberContainer
+                        )
+                    } else if (!authError.isNullOrBlank()) {
                         Spacer(Modifier.height(8.dp))
                         Text(
                             text = authError,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
+                            color = CrimsonError
                         )
                     }
 
@@ -222,6 +255,7 @@ fun AuthScreen(
                                 onInitializeOwner(ownerName, ownerEmail, passcode)
                             }
                         },
+                        enabled = !isLockedOut,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp)

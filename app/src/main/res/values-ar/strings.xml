@@ -75,6 +75,7 @@
     <string name="assistant_kind_executed">تم التنفيذ</string>
     <string name="assistant_kind_approval">يتطلب موافقة</string>
     <string name="assistant_kind_failed">فشل الإجراء</string>
+    <string name="assistant_kind_rejected">ملغي</string>
     <string name="assistant_confirm_execute">تصريح وتنفيذ</string>
     <string name="assistant_decline_action">إلغاء</string>
     <string name="assistant_mic_denied">إذن الميكروفون مطلوب للإدخال الصوتي.</string>

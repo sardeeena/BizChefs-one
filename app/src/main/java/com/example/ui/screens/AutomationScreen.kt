@@ -158,13 +158,19 @@ fun AutomationScreen(
                             LuxuryCard {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(log.ruleName, style = MaterialTheme.typography.titleSmall, color = EmeraldSuccess)
-                                    Text(formatTimestamp(log.timestamp), style = MaterialTheme.typography.labelSmall, color = MutedSlate)
+                                    Text(log.ruleName, style = MaterialTheme.typography.titleSmall, color = EmeraldSuccess, modifier = Modifier.weight(1f))
+                                    StatusPill(
+                                        label = "${log.outcome.name} (${log.attemptCount}x)",
+                                        color = if (log.outcome == AutomationOutcome.QUEUED) AmberWarning else EmeraldSuccess,
+                                        containerColor = if (log.outcome == AutomationOutcome.QUEUED) AmberContainer else EmeraldContainer
+                                    )
                                 }
                                 Spacer(Modifier.height(4.dp))
                                 Text(log.message, style = MaterialTheme.typography.bodySmall, color = SoftIvory)
+                                Text(formatTimestamp(log.timestamp), style = MaterialTheme.typography.labelSmall, color = MutedSlate)
                             }
                         }
                     }
@@ -177,13 +183,19 @@ fun AutomationScreen(
                             LuxuryCard {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(log.ruleName, style = MaterialTheme.typography.titleSmall, color = CrimsonError)
-                                    Text(formatTimestamp(log.timestamp), style = MaterialTheme.typography.labelSmall, color = MutedSlate)
+                                    Text(log.ruleName, style = MaterialTheme.typography.titleSmall, color = CrimsonError, modifier = Modifier.weight(1f))
+                                    StatusPill(
+                                        label = "${log.outcome.name} (${log.attemptCount}x)",
+                                        color = if (log.outcome == AutomationOutcome.SKIPPED) AmberWarning else CrimsonError,
+                                        containerColor = if (log.outcome == AutomationOutcome.SKIPPED) AmberContainer else CrimsonContainer
+                                    )
                                 }
                                 Spacer(Modifier.height(4.dp))
                                 Text(log.message, style = MaterialTheme.typography.bodySmall, color = SoftIvory)
+                                Text(formatTimestamp(log.timestamp), style = MaterialTheme.typography.labelSmall, color = MutedSlate)
                             }
                         }
                     }

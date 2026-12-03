@@ -1,10 +1,36 @@
 package com.example.data.local
 
 import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.example.domain.model.*
+import com.example.security.AuthorizationGuard
 
-@Entity(tableName = "businesses")
+@Entity(tableName = "owner_workspaces")
+data class OwnerWorkspaceEntity(
+    @PrimaryKey val ownerId: String,
+    val ownerName: String,
+    val createdAt: Long,
+    val updatedAt: Long
+)
+
+@Entity(
+    tableName = "businesses",
+    foreignKeys = [
+        ForeignKey(
+            entity = OwnerWorkspaceEntity::class,
+            parentColumns = ["ownerId"],
+            childColumns = ["ownerId"],
+            onDelete = ForeignKey.RESTRICT,
+            onUpdate = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index(value = ["ownerId"]),
+        Index(value = ["ownerId", "name"])
+    ]
+)
 data class BusinessEntity(
     @PrimaryKey val id: String,
     val ownerId: String,
@@ -16,7 +42,21 @@ data class BusinessEntity(
     val createdAt: Long
 )
 
-@Entity(tableName = "business_members")
+@Entity(
+    tableName = "business_members",
+    foreignKeys = [
+        ForeignKey(
+            entity = BusinessEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["businessId"],
+            onDelete = ForeignKey.RESTRICT,
+            onUpdate = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index(value = ["businessId"])
+    ]
+)
 data class BusinessMemberEntity(
     @PrimaryKey val id: String,
     val businessId: String,
@@ -27,7 +67,29 @@ data class BusinessMemberEntity(
     val addedAt: Long
 )
 
-@Entity(tableName = "ai_agents")
+@Entity(
+    tableName = "ai_agents",
+    foreignKeys = [
+        ForeignKey(
+            entity = OwnerWorkspaceEntity::class,
+            parentColumns = ["ownerId"],
+            childColumns = ["ownerId"],
+            onDelete = ForeignKey.RESTRICT,
+            onUpdate = ForeignKey.CASCADE
+        ),
+        ForeignKey(
+            entity = BusinessEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["businessId"],
+            onDelete = ForeignKey.RESTRICT,
+            onUpdate = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index(value = ["ownerId"]),
+        Index(value = ["businessId"])
+    ]
+)
 data class AiAgentEntity(
     @PrimaryKey val id: String,
     val ownerId: String,
@@ -42,7 +104,29 @@ data class AiAgentEntity(
     val createdAt: Long
 )
 
-@Entity(tableName = "business_tasks")
+@Entity(
+    tableName = "business_tasks",
+    foreignKeys = [
+        ForeignKey(
+            entity = BusinessEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["businessId"],
+            onDelete = ForeignKey.RESTRICT,
+            onUpdate = ForeignKey.CASCADE
+        ),
+        ForeignKey(
+            entity = AiAgentEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["assignedAgentId"],
+            onDelete = ForeignKey.SET_NULL,
+            onUpdate = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index(value = ["businessId", "status"]),
+        Index(value = ["assignedAgentId"])
+    ]
+)
 data class BusinessTaskEntity(
     @PrimaryKey val id: String,
     val businessId: String?,
@@ -55,21 +139,64 @@ data class BusinessTaskEntity(
     val createdAt: Long
 )
 
-@Entity(tableName = "approval_requests")
+@Entity(
+    tableName = "approval_requests",
+    foreignKeys = [
+        ForeignKey(
+            entity = BusinessEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["businessId"],
+            onDelete = ForeignKey.RESTRICT,
+            onUpdate = ForeignKey.CASCADE
+        ),
+        ForeignKey(
+            entity = AiAgentEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["agentId"],
+            onDelete = ForeignKey.RESTRICT,
+            onUpdate = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index(value = ["businessId", "status"]),
+        Index(value = ["agentId"]),
+        Index(value = ["actionId"], unique = true)
+    ]
+)
 data class ApprovalRequestEntity(
     @PrimaryKey val id: String,
     val businessId: String?,
     val agentId: String,
     val agentName: String,
+    val actionId: String,
     val actionType: String,
     val summary: String,
     val payloadJson: String,
+    val payloadHash: String,
     val status: String,
+    val expiresAt: Long,
     val createdAt: Long,
-    val resolvedAt: Long?
+    val resolvedAt: Long?,
+    val resolvedBy: String?,
+    val executionOutcome: String?
 )
 
-@Entity(tableName = "financial_records")
+@Entity(
+    tableName = "financial_records",
+    foreignKeys = [
+        ForeignKey(
+            entity = BusinessEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["businessId"],
+            onDelete = ForeignKey.RESTRICT,
+            onUpdate = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index(value = ["businessId", "recordedAt"]),
+        Index(value = ["businessId", "currency"])
+    ]
+)
 data class FinancialRecordEntity(
     @PrimaryKey val id: String,
     val businessId: String,
@@ -81,7 +208,21 @@ data class FinancialRecordEntity(
     val recordedAt: Long
 )
 
-@Entity(tableName = "notifications")
+@Entity(
+    tableName = "notifications",
+    foreignKeys = [
+        ForeignKey(
+            entity = BusinessEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["businessId"],
+            onDelete = ForeignKey.SET_NULL,
+            onUpdate = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index(value = ["businessId", "isRead", "createdAt"])
+    ]
+)
 data class NotificationEntity(
     @PrimaryKey val id: String,
     val businessId: String?,
@@ -92,7 +233,22 @@ data class NotificationEntity(
     val createdAt: Long
 )
 
-@Entity(tableName = "audit_events")
+@Entity(
+    tableName = "audit_events",
+    foreignKeys = [
+        ForeignKey(
+            entity = BusinessEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["businessId"],
+            onDelete = ForeignKey.RESTRICT,
+            onUpdate = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index(value = ["businessId", "timestamp"]),
+        Index(value = ["actorId", "timestamp"])
+    ]
+)
 data class AuditEventEntity(
     @PrimaryKey val id: String,
     val actorId: String,
@@ -104,7 +260,21 @@ data class AuditEventEntity(
     val timestamp: Long
 )
 
-@Entity(tableName = "automation_rules")
+@Entity(
+    tableName = "automation_rules",
+    foreignKeys = [
+        ForeignKey(
+            entity = BusinessEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["businessId"],
+            onDelete = ForeignKey.RESTRICT,
+            onUpdate = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index(value = ["businessId", "enabled"])
+    ]
+)
 data class AutomationRuleEntity(
     @PrimaryKey val id: String,
     val businessId: String?,
@@ -114,16 +284,43 @@ data class AutomationRuleEntity(
     val action: String,
     val requireApproval: Boolean,
     val enabled: Boolean,
+    val maxRetries: Int,
     val lastRunAt: Long?,
     val createdAt: Long
 )
 
-@Entity(tableName = "automation_logs")
+@Entity(
+    tableName = "automation_logs",
+    foreignKeys = [
+        ForeignKey(
+            entity = AutomationRuleEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["ruleId"],
+            onDelete = ForeignKey.CASCADE,
+            onUpdate = ForeignKey.CASCADE
+        ),
+        ForeignKey(
+            entity = BusinessEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["businessId"],
+            onDelete = ForeignKey.RESTRICT,
+            onUpdate = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index(value = ["ruleId", "timestamp"]),
+        Index(value = ["businessId"]),
+        Index(value = ["idempotencyKey"])
+    ]
+)
 data class AutomationLogEntity(
     @PrimaryKey val id: String,
     val ruleId: String,
     val ruleName: String,
     val businessId: String?,
+    val idempotencyKey: String,
+    val outcome: String,
+    val attemptCount: Int,
     val succeeded: Boolean,
     val message: String,
     val timestamp: Long
@@ -137,7 +334,30 @@ data class ChannelConfigEntity(
     val updatedAt: Long
 )
 
-@Entity(tableName = "assistant_messages")
+@Entity(
+    tableName = "assistant_messages",
+    foreignKeys = [
+        ForeignKey(
+            entity = AiAgentEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["agentId"],
+            onDelete = ForeignKey.SET_NULL,
+            onUpdate = ForeignKey.CASCADE
+        ),
+        ForeignKey(
+            entity = BusinessEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["businessId"],
+            onDelete = ForeignKey.SET_NULL,
+            onUpdate = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index(value = ["conversationKey", "createdAt"]),
+        Index(value = ["agentId"]),
+        Index(value = ["businessId"])
+    ]
+)
 data class AssistantMessageEntity(
     @PrimaryKey val id: String,
     val conversationKey: String,
@@ -147,8 +367,10 @@ data class AssistantMessageEntity(
     val businessId: String?,
     val text: String,
     val kind: String,
+    val actionId: String?,
     val proposedToolName: String?,
     val proposedToolPayload: String?,
+    val payloadHash: String?,
     val approvalId: String?,
     val actionResolved: Boolean,
     val createdAt: Long
@@ -216,14 +438,35 @@ fun ApprovalRequestEntity.toDomain() = ApprovalRequest(
     businessId = businessId,
     agentId = agentId,
     agentName = agentName,
+    actionId = actionId,
     actionType = actionType,
     summary = summary,
     payloadJson = payloadJson,
+    payloadHash = payloadHash,
     status = ApprovalStatus.entries.firstOrNull { it.name == status } ?: ApprovalStatus.PENDING,
+    expiresAt = expiresAt,
     createdAt = createdAt,
-    resolvedAt = resolvedAt
+    resolvedAt = resolvedAt,
+    resolvedBy = resolvedBy,
+    executionOutcome = executionOutcome
 )
-fun ApprovalRequest.toEntity() = ApprovalRequestEntity(id, businessId, agentId, agentName, actionType, summary, payloadJson, status.name, createdAt, resolvedAt)
+fun ApprovalRequest.toEntity() = ApprovalRequestEntity(
+    id = id,
+    businessId = businessId,
+    agentId = agentId,
+    agentName = agentName,
+    actionId = actionId,
+    actionType = actionType,
+    summary = summary,
+    payloadJson = payloadJson,
+    payloadHash = payloadHash.ifBlank { AuthorizationGuard.sha256Hex(payloadJson) },
+    status = status.name,
+    expiresAt = expiresAt,
+    createdAt = createdAt,
+    resolvedAt = resolvedAt,
+    resolvedBy = resolvedBy,
+    executionOutcome = executionOutcome
+)
 
 fun FinancialRecordEntity.toDomain() = FinancialRecord(
     id = id,
@@ -269,13 +512,49 @@ fun AutomationRuleEntity.toDomain() = AutomationRule(
     action = AutomationAction.entries.firstOrNull { it.name == action } ?: AutomationAction.GENERATE_BRIEFING,
     requireApproval = requireApproval,
     enabled = enabled,
+    maxRetries = maxRetries,
     lastRunAt = lastRunAt,
     createdAt = createdAt
 )
-fun AutomationRule.toEntity() = AutomationRuleEntity(id, businessId, name, trigger.name, conditionText, action.name, requireApproval, enabled, lastRunAt, createdAt)
+fun AutomationRule.toEntity() = AutomationRuleEntity(
+    id = id,
+    businessId = businessId,
+    name = name,
+    trigger = trigger.name,
+    conditionText = conditionText,
+    action = action.name,
+    requireApproval = requireApproval,
+    enabled = enabled,
+    maxRetries = maxRetries,
+    lastRunAt = lastRunAt,
+    createdAt = createdAt
+)
 
-fun AutomationLogEntity.toDomain() = AutomationLog(id, ruleId, ruleName, businessId, succeeded, message, timestamp)
-fun AutomationLog.toEntity() = AutomationLogEntity(id, ruleId, ruleName, businessId, succeeded, message, timestamp)
+fun AutomationLogEntity.toDomain() = AutomationLog(
+    id = id,
+    ruleId = ruleId,
+    ruleName = ruleName,
+    businessId = businessId,
+    idempotencyKey = idempotencyKey,
+    outcome = AutomationOutcome.entries.firstOrNull { it.name == outcome }
+        ?: if (succeeded) AutomationOutcome.EXECUTED else AutomationOutcome.FAILED,
+    attemptCount = attemptCount,
+    succeeded = succeeded,
+    message = message,
+    timestamp = timestamp
+)
+fun AutomationLog.toEntity() = AutomationLogEntity(
+    id = id,
+    ruleId = ruleId,
+    ruleName = ruleName,
+    businessId = businessId,
+    idempotencyKey = idempotencyKey,
+    outcome = outcome.name,
+    attemptCount = attemptCount,
+    succeeded = succeeded,
+    message = message,
+    timestamp = timestamp
+)
 
 fun AssistantMessageEntity.toDomain() = AssistantMessage(
     id = id,
@@ -286,8 +565,10 @@ fun AssistantMessageEntity.toDomain() = AssistantMessage(
     businessId = businessId,
     text = text,
     kind = AssistantResponseKind.entries.firstOrNull { it.name == kind } ?: AssistantResponseKind.ANSWER,
+    actionId = actionId,
     proposedToolName = proposedToolName,
     proposedToolPayload = proposedToolPayload,
+    payloadHash = payloadHash,
     approvalId = approvalId,
     actionResolved = actionResolved,
     createdAt = createdAt
@@ -301,8 +582,10 @@ fun AssistantMessage.toEntity() = AssistantMessageEntity(
     businessId = businessId,
     text = text,
     kind = kind.name,
+    actionId = actionId,
     proposedToolName = proposedToolName,
     proposedToolPayload = proposedToolPayload,
+    payloadHash = payloadHash,
     approvalId = approvalId,
     actionResolved = actionResolved,
     createdAt = createdAt

@@ -2,8 +2,8 @@ package com.example.data.ai
 
 import com.example.data.repository.BizChefsRepository
 import com.example.domain.model.*
+import com.example.security.AuthorizationGuard
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import java.util.UUID
 
 /**
@@ -55,7 +55,7 @@ class PlaceholderAiRepository(
     )
 
     override suspend fun processDirective(context: AiRequestContext): AssistantMessage {
-        delay(450)
+        delay(250)
         val now = System.currentTimeMillis()
         val agent = context.agent
         val convKey = conversationKeyFor(agent)
@@ -115,7 +115,7 @@ class PlaceholderAiRepository(
             }
         }
 
-        // 3. Detect external communication sending intent (honestly fail or prepare handoff)
+        // 3. Detect external communication sending intent (honestly fail without fake send)
         if (lower.contains("send whatsapp") || lower.contains("send sms") || lower.contains("send email") || lower.contains("أرسل واتساب") || lower.contains("أرسل رسالة")) {
             return AssistantMessage(
                 id = "msg_${UUID.randomUUID().toString().take(8)}",
@@ -163,14 +163,17 @@ class PlaceholderAiRepository(
             val targetBizId = agent.businessId ?: context.activeBusiness?.id
             val scopeName = context.allBusinesses.firstOrNull { it.id == targetBizId }?.name
                 ?: if (isArabic) "نطاق المالك الشخصي" else "Personal Owner Scope"
+            val actionId = "act_${UUID.randomUUID().toString().take(8)}"
 
             if (agent.requireOwnerApproval) {
+                val payloadJson = "{\"actionId\":\"$actionId\",\"title\":\"${extractedTitle.replace("\"", "'")}\",\"scope\":\"${scopeName.replace("\"", "'")}\"}"
                 val approval = repository.queueApprovalRequest(
                     businessId = targetBizId,
                     agent = agent,
                     actionType = "CREATE_TASK",
                     summary = "Create task: $extractedTitle",
-                    payloadJson = "{\"title\":\"$extractedTitle\",\"scope\":\"$scopeName\"}"
+                    payloadJson = payloadJson,
+                    actionId = actionId
                 )
                 return AssistantMessage(
                     id = "msg_${UUID.randomUUID().toString().take(8)}",
@@ -185,12 +188,15 @@ class PlaceholderAiRepository(
                         "[Placeholder AI] Approval required: '${agent.name}' prepared task '$extractedTitle' under $scopeName and queued it for Owner authorization."
                     },
                     kind = AssistantResponseKind.APPROVAL_REQUIRED,
+                    actionId = actionId,
                     proposedToolName = "create_task",
                     proposedToolPayload = extractedTitle,
+                    payloadHash = approval.payloadHash,
                     approvalId = approval.id,
                     createdAt = now
                 )
             } else {
+                val payloadHash = AuthorizationGuard.sha256Hex("create_task:$extractedTitle")
                 return AssistantMessage(
                     id = "msg_${UUID.randomUUID().toString().take(8)}",
                     conversationKey = convKey,
@@ -204,8 +210,10 @@ class PlaceholderAiRepository(
                         "[Placeholder AI] Action prepared: Create task '$extractedTitle' under $scopeName. Confirm below to commit to your local workspace."
                     },
                     kind = AssistantResponseKind.ACTION_PREPARED,
+                    actionId = actionId,
                     proposedToolName = "create_task",
                     proposedToolPayload = extractedTitle,
+                    payloadHash = payloadHash,
                     createdAt = now
                 )
             }
@@ -252,60 +260,7 @@ class PlaceholderAiRepository(
         message: AssistantMessage,
         agent: AiAgent,
         activeBusiness: Business?
-    ): AssistantMessage {
-        val now = System.currentTimeMillis()
-        val convKey = message.conversationKey
-        return when (message.proposedToolName) {
-            "create_task" -> {
-                val title = message.proposedToolPayload.orEmpty().ifBlank { "Executive Follow-up" }
-                val targetBizId = agent.businessId ?: activeBusiness?.id
-                val result = repository.createTask(
-                    businessId = targetBizId,
-                    assignedAgentId = agent.id,
-                    title = title,
-                    notes = "Executed via ${agent.name}",
-                    priority = TaskPriority.MEDIUM
-                )
-                repository.markAssistantActionResolved(message.id)
-                if (result.isSuccess) {
-                    AssistantMessage(
-                        id = "msg_${UUID.randomUUID().toString().take(8)}",
-                        conversationKey = convKey,
-                        sender = MessageSender.AI,
-                        agentId = agent.id,
-                        agentName = agent.name,
-                        businessId = targetBizId,
-                        text = "Executed: Task '$title' has been saved to persistent storage and logged in the audit trail.",
-                        kind = AssistantResponseKind.ACTION_EXECUTED,
-                        createdAt = now
-                    )
-                } else {
-                    AssistantMessage(
-                        id = "msg_${UUID.randomUUID().toString().take(8)}",
-                        conversationKey = convKey,
-                        sender = MessageSender.AI,
-                        agentId = agent.id,
-                        agentName = agent.name,
-                        businessId = targetBizId,
-                        text = "Action failed: ${result.exceptionOrNull()?.message ?: "Unknown execution error."}",
-                        kind = AssistantResponseKind.ACTION_FAILED,
-                        createdAt = now
-                    )
-                }
-            }
-            else -> AssistantMessage(
-                id = "msg_${UUID.randomUUID().toString().take(8)}",
-                conversationKey = convKey,
-                sender = MessageSender.AI,
-                agentId = agent.id,
-                agentName = agent.name,
-                businessId = agent.businessId,
-                text = "Action failed: Unsupported or unimplemented tool '${message.proposedToolName}'.",
-                kind = AssistantResponseKind.ACTION_FAILED,
-                createdAt = now
-            )
-        }
-    }
+    ): AssistantMessage = repository.executePreparedAssistantAction(message, agent, activeBusiness)
 
     companion object {
         fun conversationKeyFor(agent: AiAgent): String =

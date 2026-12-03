@@ -9,6 +9,7 @@ import com.example.data.local.ChannelConfigEntity
 import com.example.domain.model.CommunicationChannel
 import com.example.domain.model.CommunicationIntegration
 import com.example.domain.model.IntegrationStatus
+import com.example.domain.model.MessageDispatchState
 
 interface CommunicationProvider {
     val channel: CommunicationChannel
@@ -66,19 +67,21 @@ class AndroidCommunicationRegistry(private val context: Context) {
             }
             val notes = when {
                 installed && account.isNotBlank() ->
-                    "Native app detected on device. Automated Cloud/Bot API transport not yet implemented; native app handoff available."
+                    "Native app detected on device. Automated Cloud/Bot API delivery is not implemented; opening native app prepares a local handoff only (delivery unconfirmed)."
                 installed ->
                     "App installed on device. No business API webhook or account linked."
                 else ->
                     "External transport requires server-side webhook/API adapter (not yet implemented)."
             }
+            val handoffAvailable = installed || fallbackWebUri != null
             return CommunicationIntegration(
                 channel = channel,
                 status = status,
                 configuredAccount = account,
                 nativeAppInstalled = installed,
                 notes = notes,
-                supportsNativeHandoff = installed || fallbackWebUri != null
+                supportsNativeHandoff = handoffAvailable,
+                lastDispatchState = if (handoffAvailable && config?.connected == true) MessageDispatchState.PREPARED else null
             )
         }
 
@@ -109,7 +112,7 @@ class AndroidCommunicationRegistry(private val context: Context) {
                 IntegrationStatus.NOT_CONNECTED
             }
             val notes = if (handlerAvailable) {
-                "Device SMS composer available via zero-permission handoff. Direct background SMS sending requires SEND_SMS policy approval (not enabled)."
+                "Device SMS composer available via zero-permission handoff (Draft/Prepared only; Android does not confirm SMS delivery). Background SEND_SMS is not enabled."
             } else {
                 "No SMS handler detected on this device/emulator."
             }
@@ -119,7 +122,8 @@ class AndroidCommunicationRegistry(private val context: Context) {
                 configuredAccount = account,
                 nativeAppInstalled = handlerAvailable,
                 notes = notes,
-                supportsNativeHandoff = handlerAvailable
+                supportsNativeHandoff = handlerAvailable,
+                lastDispatchState = if (handlerAvailable && config?.connected == true) MessageDispatchState.PREPARED else null
             )
         }
 
@@ -145,7 +149,7 @@ class AndroidCommunicationRegistry(private val context: Context) {
                 else -> IntegrationStatus.NOT_YET_IMPLEMENTED
             }
             val notes = if (dialerAvailable) {
-                "Android Dialer handoff ready. Autonomous voice calling & TelecomManager screening are not yet implemented."
+                "Android Dialer handoff ready (opens native dialer only; call placement/outcome is user-controlled)."
             } else {
                 "No telephony dialer available on this device/emulator."
             }
@@ -155,7 +159,8 @@ class AndroidCommunicationRegistry(private val context: Context) {
                 configuredAccount = account,
                 nativeAppInstalled = dialerAvailable,
                 notes = notes,
-                supportsNativeHandoff = dialerAvailable
+                supportsNativeHandoff = dialerAvailable,
+                lastDispatchState = if (dialerAvailable && config?.connected == true) MessageDispatchState.PREPARED else null
             )
         }
 
@@ -180,7 +185,7 @@ class AndroidCommunicationRegistry(private val context: Context) {
                 else -> IntegrationStatus.NOT_CONNECTED
             }
             val notes = if (mailAvailable) {
-                "Android email composer handoff ready. Background IMAP/SMTP/OAuth sync is prepared for future server adapter."
+                "Android email composer handoff ready (opens composer with draft; delivery is never assumed). Background IMAP/SMTP/OAuth is not yet implemented."
             } else {
                 "No native email client detected on this device/emulator."
             }
@@ -190,7 +195,8 @@ class AndroidCommunicationRegistry(private val context: Context) {
                 configuredAccount = account,
                 nativeAppInstalled = mailAvailable,
                 notes = notes,
-                supportsNativeHandoff = mailAvailable
+                supportsNativeHandoff = mailAvailable,
+                lastDispatchState = if (mailAvailable && config?.connected == true) MessageDispatchState.PREPARED else null
             )
         }
 

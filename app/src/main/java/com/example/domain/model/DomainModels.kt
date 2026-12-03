@@ -1,5 +1,8 @@
 package com.example.domain.model
 
+import java.math.BigDecimal
+import java.math.RoundingMode
+
 enum class AppLanguage(val code: String, val displayLabel: String) {
     ENGLISH("en", "English"),
     ARABIC("ar", "العربية");
@@ -26,8 +29,86 @@ data class OwnerSession(
     val role: UserRole = UserRole.OWNER,
     val language: AppLanguage = AppLanguage.ENGLISH,
     val ttsEnabled: Boolean = false,
-    val selectedBusinessId: String? = null
-)
+    val selectedBusinessId: String? = null,
+    val authAlgorithm: String = "",
+    val failedAttempts: Int = 0,
+    val lockoutUntilEpochMs: Long = 0L,
+    val inactivityTimeoutMs: Long = 5 * 60_000L,
+    val lockOnBackground: Boolean = true
+) {
+    fun lockoutRemainingMs(nowEpochMs: Long = System.currentTimeMillis()): Long =
+        (lockoutUntilEpochMs - nowEpochMs).coerceAtLeast(0L)
+}
+
+/**
+ * Exact currency definitions supporting integer minor-unit arithmetic without floating-point rounding.
+ */
+enum class SupportedCurrency(val code: String, val minorUnitDigits: Int, val symbol: String) {
+    USD("USD", 2, "$"),
+    EGP("EGP", 2, "EGP"),
+    AED("AED", 2, "AED"),
+    SAR("SAR", 2, "SAR"),
+    EUR("EUR", 2, "€"),
+    GBP("GBP", 2, "£"),
+    KWD("KWD", 3, "KWD"),
+    JPY("JPY", 0, "¥");
+
+    companion object {
+        private val ISO_CURRENCY_REGEX = Regex("^[A-Z]{3}$")
+
+        fun fromCode(code: String): SupportedCurrency? =
+            entries.firstOrNull { it.code == code.trim().uppercase() }
+
+        fun isValidCurrencyCode(code: String): Boolean =
+            ISO_CURRENCY_REGEX.matches(code.trim().uppercase())
+
+        fun minorDigitsFor(code: String): Int =
+            fromCode(code)?.minorUnitDigits ?: 2
+
+        /**
+         * Parses a decimal amount string using BigDecimal into exact minor units (e.g. cents/piastres),
+         * rejecting negative, zero, non-numeric, over-scale, or overflowing amounts.
+         */
+        fun parseExactMinorUnits(rawAmount: String, currencyCode: String): Result<Long> {
+            val clean = rawAmount.trim()
+            if (clean.isEmpty()) return Result.failure(IllegalArgumentException("Amount is required."))
+            val normalizedCode = currencyCode.trim().uppercase()
+            if (!isValidCurrencyCode(normalizedCode)) {
+                return Result.failure(IllegalArgumentException("Invalid ISO currency code: $currencyCode"))
+            }
+            val scale = minorDigitsFor(normalizedCode)
+            return try {
+                val decimal = BigDecimal(clean)
+                if (decimal <= BigDecimal.ZERO) {
+                    return Result.failure(IllegalArgumentException("Amount must be greater than zero."))
+                }
+                if (decimal.scale() > scale) {
+                    return Result.failure(
+                        IllegalArgumentException("$normalizedCode supports at most $scale decimal places.")
+                    )
+                }
+                val scaled = decimal.movePointRight(scale).setScale(0, RoundingMode.UNNECESSARY)
+                val minorUnits = scaled.longValueExact()
+                if (minorUnits > MAX_MINOR_UNITS) {
+                    return Result.failure(IllegalArgumentException("Amount exceeds safe ledger limit."))
+                }
+                Result.success(minorUnits)
+            } catch (e: ArithmeticException) {
+                Result.failure(IllegalArgumentException("Amount precision or size is invalid for $normalizedCode."))
+            } catch (_: NumberFormatException) {
+                Result.failure(IllegalArgumentException("Enter a valid numeric amount."))
+            }
+        }
+
+        fun formatExactMinorUnits(minorUnits: Long, currencyCode: String): String {
+            val digits = minorDigitsFor(currencyCode)
+            val bd = BigDecimal.valueOf(minorUnits, digits)
+            return "${currencyCode.trim().uppercase()} ${bd.toPlainString()}"
+        }
+
+        const val MAX_MINOR_UNITS = 9_999_999_999_999L
+    }
+}
 
 data class Business(
     val id: String,
@@ -147,7 +228,8 @@ data class BusinessTask(
 enum class ApprovalStatus {
     PENDING,
     APPROVED,
-    REJECTED
+    REJECTED,
+    EXPIRED
 }
 
 data class ApprovalRequest(
@@ -155,12 +237,17 @@ data class ApprovalRequest(
     val businessId: String?,
     val agentId: String,
     val agentName: String,
+    val actionId: String,
     val actionType: String,
     val summary: String,
     val payloadJson: String,
+    val payloadHash: String,
     val status: ApprovalStatus,
+    val expiresAt: Long,
     val createdAt: Long,
-    val resolvedAt: Long? = null
+    val resolvedAt: Long? = null,
+    val resolvedBy: String? = null,
+    val executionOutcome: String? = null
 )
 
 enum class LedgerEntryType {
@@ -222,6 +309,13 @@ enum class AutomationAction(val labelEn: String, val labelAr: String) {
     PREPARE_OUTREACH("Prepare Channel Draft", "تجهيز مسودة تواصل")
 }
 
+enum class AutomationOutcome {
+    QUEUED,
+    EXECUTED,
+    FAILED,
+    SKIPPED
+}
+
 data class AutomationRule(
     val id: String,
     val businessId: String?,
@@ -231,6 +325,7 @@ data class AutomationRule(
     val action: AutomationAction,
     val requireApproval: Boolean,
     val enabled: Boolean,
+    val maxRetries: Int = 2,
     val lastRunAt: Long?,
     val createdAt: Long
 )
@@ -240,6 +335,9 @@ data class AutomationLog(
     val ruleId: String,
     val ruleName: String,
     val businessId: String?,
+    val idempotencyKey: String,
+    val outcome: AutomationOutcome,
+    val attemptCount: Int,
     val succeeded: Boolean,
     val message: String,
     val timestamp: Long
@@ -266,13 +364,21 @@ enum class IntegrationStatus {
     NOT_YET_IMPLEMENTED
 }
 
+enum class MessageDispatchState {
+    PREPARED,
+    SENT,
+    DELIVERED,
+    FAILED
+}
+
 data class CommunicationIntegration(
     val channel: CommunicationChannel,
     val status: IntegrationStatus,
     val configuredAccount: String,
     val nativeAppInstalled: Boolean,
     val notes: String,
-    val supportsNativeHandoff: Boolean
+    val supportsNativeHandoff: Boolean,
+    val lastDispatchState: MessageDispatchState? = null
 )
 
 enum class MessageSender {
@@ -285,7 +391,8 @@ enum class AssistantResponseKind {
     ACTION_PREPARED,
     ACTION_EXECUTED,
     APPROVAL_REQUIRED,
-    ACTION_FAILED
+    ACTION_FAILED,
+    ACTION_REJECTED
 }
 
 data class AssistantMessage(
@@ -297,8 +404,10 @@ data class AssistantMessage(
     val businessId: String?,
     val text: String,
     val kind: AssistantResponseKind,
+    val actionId: String? = null,
     val proposedToolName: String? = null,
     val proposedToolPayload: String? = null,
+    val payloadHash: String? = null,
     val approvalId: String? = null,
     val actionResolved: Boolean = false,
     val createdAt: Long

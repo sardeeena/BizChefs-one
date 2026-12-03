@@ -7,8 +7,20 @@ import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 
 @Dao
+interface OwnerWorkspaceDao {
+    @Query("SELECT * FROM owner_workspaces WHERE ownerId = :ownerId LIMIT 1")
+    suspend fun getById(ownerId: String): OwnerWorkspaceEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIfAbsent(entity: OwnerWorkspaceEntity): Long
+}
+
+@Dao
 interface BusinessDao {
-    @Query("SELECT * FROM businesses ORDER BY createdAt DESC")
+    @Query("SELECT * FROM businesses WHERE ownerId = :ownerId AND active = 1 ORDER BY createdAt DESC")
+    fun observeBusinessesForOwner(ownerId: String): Flow<List<BusinessEntity>>
+
+    @Query("SELECT * FROM businesses WHERE active = 1 ORDER BY createdAt DESC")
     fun observeBusinesses(): Flow<List<BusinessEntity>>
 
     @Query("SELECT * FROM businesses WHERE id = :id LIMIT 1")
@@ -17,8 +29,11 @@ interface BusinessDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: BusinessEntity)
 
-    @Query("DELETE FROM businesses WHERE id = :id")
-    suspend fun deleteById(id: String)
+    @Query("UPDATE businesses SET active = 0 WHERE id = :id AND ownerId = :ownerId")
+    suspend fun deactivate(id: String, ownerId: String): Int
+
+    @Query("DELETE FROM businesses WHERE id = :id AND ownerId = :ownerId")
+    suspend fun deleteById(id: String, ownerId: String): Int
 }
 
 @Dao
@@ -29,12 +44,15 @@ interface BusinessMemberDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: BusinessMemberEntity)
 
-    @Query("DELETE FROM business_members WHERE id = :id")
-    suspend fun deleteById(id: String)
+    @Query("DELETE FROM business_members WHERE id = :id AND businessId = :businessId")
+    suspend fun deleteById(id: String, businessId: String): Int
 }
 
 @Dao
 interface AiAgentDao {
+    @Query("SELECT * FROM ai_agents WHERE ownerId = :ownerId ORDER BY createdAt DESC")
+    fun observeAgentsForOwner(ownerId: String): Flow<List<AiAgentEntity>>
+
     @Query("SELECT * FROM ai_agents ORDER BY createdAt DESC")
     fun observeAllAgents(): Flow<List<AiAgentEntity>>
 
@@ -44,14 +62,14 @@ interface AiAgentDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: AiAgentEntity)
 
-    @Query("UPDATE ai_agents SET status = :status WHERE id = :id")
-    suspend fun updateStatus(id: String, status: String)
+    @Query("UPDATE ai_agents SET status = :status WHERE id = :id AND ownerId = :ownerId")
+    suspend fun updateStatus(id: String, ownerId: String, status: String): Int
 
     @Query("UPDATE ai_agents SET lastActiveAt = :timestamp WHERE id = :id")
     suspend fun updateLastActive(id: String, timestamp: Long)
 
-    @Query("DELETE FROM ai_agents WHERE id = :id")
-    suspend fun deleteById(id: String)
+    @Query("DELETE FROM ai_agents WHERE id = :id AND ownerId = :ownerId")
+    suspend fun deleteById(id: String, ownerId: String): Int
 }
 
 @Dao
@@ -59,11 +77,14 @@ interface BusinessTaskDao {
     @Query("SELECT * FROM business_tasks ORDER BY dueAt ASC, createdAt DESC")
     fun observeAllTasks(): Flow<List<BusinessTaskEntity>>
 
+    @Query("SELECT * FROM business_tasks WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): BusinessTaskEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: BusinessTaskEntity)
 
     @Query("UPDATE business_tasks SET status = :status WHERE id = :id")
-    suspend fun updateStatus(id: String, status: String)
+    suspend fun updateStatus(id: String, status: String): Int
 
     @Query("DELETE FROM business_tasks WHERE id = :id")
     suspend fun deleteById(id: String)
@@ -77,11 +98,33 @@ interface ApprovalRequestDao {
     @Query("SELECT * FROM approval_requests WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): ApprovalRequestEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsert(entity: ApprovalRequestEntity)
+    @Query("SELECT * FROM approval_requests WHERE actionId = :actionId LIMIT 1")
+    suspend fun getByActionId(actionId: String): ApprovalRequestEntity?
 
-    @Query("UPDATE approval_requests SET status = :status, resolvedAt = :resolvedAt WHERE id = :id")
-    suspend fun resolve(id: String, status: String, resolvedAt: Long)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(entity: ApprovalRequestEntity)
+
+    /**
+     * Atomic conditional transition from PENDING -> newStatus.
+     * Returns 1 if and only if this caller won the transition; 0 if already resolved or missing.
+     */
+    @Query(
+        """
+        UPDATE approval_requests
+        SET status = :newStatus,
+            resolvedAt = :resolvedAt,
+            resolvedBy = :resolvedBy,
+            executionOutcome = :executionOutcome
+        WHERE id = :id AND status = 'PENDING'
+        """
+    )
+    suspend fun resolveIfPending(
+        id: String,
+        newStatus: String,
+        resolvedAt: Long,
+        resolvedBy: String,
+        executionOutcome: String
+    ): Int
 }
 
 @Dao
@@ -89,14 +132,20 @@ interface FinancialRecordDao {
     @Query("SELECT * FROM financial_records ORDER BY recordedAt DESC")
     fun observeAllRecords(): Flow<List<FinancialRecordEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsert(entity: FinancialRecordEntity)
+    @Query("SELECT COUNT(*) FROM financial_records WHERE businessId = :businessId")
+    suspend fun countForBusiness(businessId: String): Int
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(entity: FinancialRecordEntity)
 }
 
 @Dao
 interface NotificationDao {
     @Query("SELECT * FROM notifications ORDER BY createdAt DESC")
     fun observeAllNotifications(): Flow<List<NotificationEntity>>
+
+    @Query("SELECT * FROM notifications WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): NotificationEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: NotificationEntity)
@@ -110,7 +159,11 @@ interface AuditEventDao {
     @Query("SELECT * FROM audit_events ORDER BY timestamp DESC LIMIT 150")
     fun observeRecentEvents(): Flow<List<AuditEventEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Query("SELECT COUNT(*) FROM audit_events WHERE businessId = :businessId")
+    suspend fun countForBusiness(businessId: String): Int
+
+    // Append-only audit table: ABORT on duplicate ID, no UPDATE or DELETE methods.
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: AuditEventEntity)
 }
 
@@ -119,19 +172,25 @@ interface AutomationDao {
     @Query("SELECT * FROM automation_rules ORDER BY createdAt DESC")
     fun observeRules(): Flow<List<AutomationRuleEntity>>
 
+    @Query("SELECT * FROM automation_rules WHERE id = :id LIMIT 1")
+    suspend fun getRuleById(id: String): AutomationRuleEntity?
+
     @Query("SELECT * FROM automation_logs ORDER BY timestamp DESC LIMIT 100")
     fun observeLogs(): Flow<List<AutomationLogEntity>>
+
+    @Query("SELECT * FROM automation_logs WHERE idempotencyKey = :key LIMIT 1")
+    suspend fun findLogByIdempotencyKey(key: String): AutomationLogEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertRule(entity: AutomationRuleEntity)
 
     @Query("UPDATE automation_rules SET enabled = :enabled WHERE id = :id")
-    suspend fun setEnabled(id: String, enabled: Boolean)
+    suspend fun setEnabled(id: String, enabled: Boolean): Int
 
     @Query("UPDATE automation_rules SET lastRunAt = :lastRunAt WHERE id = :id")
     suspend fun updateLastRun(id: String, lastRunAt: Long)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertLog(entity: AutomationLogEntity)
 
     @Query("DELETE FROM automation_rules WHERE id = :id")
@@ -152,11 +211,17 @@ interface AssistantMessageDao {
     @Query("SELECT * FROM assistant_messages WHERE conversationKey = :conversationKey ORDER BY createdAt ASC")
     fun observeConversation(conversationKey: String): Flow<List<AssistantMessageEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Query("SELECT * FROM assistant_messages WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): AssistantMessageEntity?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: AssistantMessageEntity)
 
-    @Query("UPDATE assistant_messages SET actionResolved = 1 WHERE id = :id")
-    suspend fun markActionResolved(id: String)
+    /**
+     * Atomic guard against duplicate execution/replay of prepared assistant tool actions.
+     */
+    @Query("UPDATE assistant_messages SET actionResolved = 1 WHERE id = :id AND actionResolved = 0")
+    suspend fun markActionResolvedIfUnresolved(id: String): Int
 
     @Query("DELETE FROM assistant_messages WHERE conversationKey = :conversationKey")
     suspend fun clearConversation(conversationKey: String)

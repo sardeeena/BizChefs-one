@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.comms.AndroidCommunicationRegistry
+import com.example.data.local.UnlockOutcome
 import com.example.data.repository.BizChefsRepository
 import com.example.domain.model.*
 import kotlinx.coroutines.flow.*
@@ -128,11 +129,27 @@ class MainViewModel(
 
     fun unlockWorkspace(pin: String) {
         viewModelScope.launch {
-            val ok = repository.unlockWorkspace(pin)
-            if (!ok) {
-                _authError.value = "Invalid Owner passcode."
-            } else {
-                _authError.value = null
+            when (val outcome = repository.unlockWorkspace(pin)) {
+                is UnlockOutcome.Success -> {
+                    _authError.value = null
+                    if (outcome.migratedFromLegacy) {
+                        _statusMessage.value = "Security upgraded to PBKDF2-HMAC-SHA256."
+                    }
+                }
+                is UnlockOutcome.InvalidPin -> {
+                    _authError.value = if (outcome.lockoutAppliedMs > 0L) {
+                        "Too many failed attempts. Locked for ${outcome.lockoutAppliedMs / 1000}s."
+                    } else {
+                        "Invalid Owner passcode (${outcome.remainingBeforeLockout} attempt(s) before cooldown)."
+                    }
+                }
+                is UnlockOutcome.LockedOut -> {
+                    val secs = ((outcome.remainingMs + 999L) / 1000L).coerceAtLeast(1L)
+                    _authError.value = "Vault temporarily locked. Try again in ${secs}s."
+                }
+                UnlockOutcome.NotConfigured -> {
+                    _authError.value = "Owner workspace is not configured yet."
+                }
             }
         }
     }
@@ -143,9 +160,42 @@ class MainViewModel(
         }
     }
 
+    fun recordUserActivity() {
+        repository.recordUserActivity()
+    }
+
+    fun suppressNextBackgroundLockForSystemIntent() {
+        repository.suppressNextBackgroundLockForSystemIntent()
+    }
+
+    fun onAppBackgrounded() {
+        viewModelScope.launch {
+            repository.onAppBackgrounded()
+        }
+    }
+
+    fun checkInactivityTimeout() {
+        viewModelScope.launch {
+            repository.checkInactivityTimeout()
+        }
+    }
+
     fun setLanguage(language: AppLanguage) {
         viewModelScope.launch {
             repository.setLanguage(language)
+        }
+    }
+
+    fun setInactivityTimeoutMs(timeoutMs: Long) {
+        viewModelScope.launch {
+            repository.setInactivityTimeoutMs(timeoutMs)
+            _statusMessage.value = "Auto-lock timeout updated (${timeoutMs / 60_000L}m)."
+        }
+    }
+
+    fun setLockOnBackground(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setLockOnBackground(enabled)
         }
     }
 
@@ -161,6 +211,16 @@ class MainViewModel(
             _statusMessage.value = res.fold(
                 onSuccess = { biz -> "Business '${biz.name}' created." },
                 onFailure = { err -> err.message ?: "Unable to create business." }
+            )
+        }
+    }
+
+    fun deactivateBusiness(businessId: String) {
+        viewModelScope.launch {
+            val res = repository.deactivateBusiness(businessId)
+            _statusMessage.value = res.fold(
+                onSuccess = { "Business deactivated while preserving ledger & audit history." },
+                onFailure = { err -> err.message ?: "Unable to deactivate business." }
             )
         }
     }
@@ -229,7 +289,8 @@ class MainViewModel(
             TaskStatus.BLOCKED -> TaskStatus.IN_PROGRESS
         }
         viewModelScope.launch {
-            repository.updateTaskStatus(task.id, next)
+            val res = repository.updateTaskStatus(task.id, next)
+            res.onFailure { _statusMessage.value = it.message }
         }
     }
 
@@ -250,14 +311,8 @@ class MainViewModel(
         amountText: String,
         currency: String
     ) {
-        val parsedDouble = amountText.trim().toDoubleOrNull()
-        if (parsedDouble == null || parsedDouble <= 0.0) {
-            _statusMessage.value = "Enter a valid positive amount."
-            return
-        }
-        val cents = (parsedDouble * 100).toLong()
         viewModelScope.launch {
-            val res = repository.logFinancialRecord(businessId, entryType, title, cents, currency)
+            val res = repository.logFinancialRecord(businessId, entryType, title, amountText, currency)
             _statusMessage.value = res.fold(
                 onSuccess = { "Verified ledger entry recorded." },
                 onFailure = { err -> err.message ?: "Unable to record entry." }
@@ -284,7 +339,8 @@ class MainViewModel(
 
     fun toggleAutomationRule(ruleId: String, enabled: Boolean) {
         viewModelScope.launch {
-            repository.toggleAutomationRule(ruleId, enabled)
+            val res = repository.toggleAutomationRule(ruleId, enabled)
+            res.onFailure { _statusMessage.value = it.message }
         }
     }
 
@@ -300,8 +356,18 @@ class MainViewModel(
 
     fun saveChannelConfig(channel: CommunicationChannel, account: String, connected: Boolean) {
         viewModelScope.launch {
-            repository.saveChannelConfig(channel, account, connected)
-            _statusMessage.value = "${channel.titleEn} configuration updated."
+            val res = repository.saveChannelConfig(channel, account, connected)
+            _statusMessage.value = res.fold(
+                onSuccess = { "${channel.titleEn} configuration updated." },
+                onFailure = { err -> err.message ?: "Unable to update channel configuration." }
+            )
+        }
+    }
+
+    fun recordNativeHandoffLaunched(channel: CommunicationChannel) {
+        viewModelScope.launch {
+            repository.recordNativeHandoffLaunched(channel)
+            _statusMessage.value = "${channel.titleEn} composer opened (delivery unconfirmed by local app)."
         }
     }
 
