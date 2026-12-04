@@ -54,13 +54,16 @@ enum class SupportedCurrency(val code: String, val minorUnitDigits: Int, val sym
     JPY("JPY", 0, "¥");
 
     companion object {
-        private val ISO_CURRENCY_REGEX = Regex("^[A-Z]{3}$")
-
         fun fromCode(code: String): SupportedCurrency? =
             entries.firstOrNull { it.code == code.trim().uppercase() }
 
+        /**
+         * True only for currencies whose exact minor-unit precision is explicitly supported here.
+         * A three-letter shape alone is not enough: unknown currencies must never silently inherit
+         * a two-decimal scale.
+         */
         fun isValidCurrencyCode(code: String): Boolean =
-            ISO_CURRENCY_REGEX.matches(code.trim().uppercase())
+            fromCode(code) != null
 
         fun minorDigitsFor(code: String): Int =
             fromCode(code)?.minorUnitDigits ?: 2
@@ -74,7 +77,7 @@ enum class SupportedCurrency(val code: String, val minorUnitDigits: Int, val sym
             if (clean.isEmpty()) return Result.failure(IllegalArgumentException("Amount is required."))
             val normalizedCode = currencyCode.trim().uppercase()
             if (!isValidCurrencyCode(normalizedCode)) {
-                return Result.failure(IllegalArgumentException("Invalid ISO currency code: $currencyCode"))
+                return Result.failure(IllegalArgumentException("Unsupported currency code: $currencyCode. Choose a supported currency."))
             }
             val scale = minorDigitsFor(normalizedCode)
             return try {

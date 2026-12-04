@@ -245,6 +245,37 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 END
                 """.trimIndent(),
                 """
+                CREATE TRIGGER IF NOT EXISTS trg_businesses_supported_currency_insert
+                BEFORE INSERT ON businesses
+                FOR EACH ROW
+                WHEN NEW.currency NOT IN ('USD', 'EGP', 'AED', 'SAR', 'EUR', 'GBP', 'KWD', 'JPY')
+                BEGIN
+                    SELECT RAISE(ABORT, 'Business currency must have an explicitly supported minor-unit definition');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_businesses_supported_currency_update
+                BEFORE UPDATE OF currency ON businesses
+                FOR EACH ROW
+                WHEN NEW.currency IS NOT OLD.currency
+                 AND NEW.currency NOT IN ('USD', 'EGP', 'AED', 'SAR', 'EUR', 'GBP', 'KWD', 'JPY')
+                BEGIN
+                    SELECT RAISE(ABORT, 'Business currency must have an explicitly supported minor-unit definition');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_financial_records_value_insert
+                BEFORE INSERT ON financial_records
+                FOR EACH ROW
+                WHEN NEW.amountCents <= 0
+                  OR NEW.amountCents > 9999999999999
+                  OR NEW.entryType NOT IN ('REVENUE', 'EXPENSE', 'INVOICE')
+                  OR NEW.currency NOT IN ('USD', 'EGP', 'AED', 'SAR', 'EUR', 'GBP', 'KWD', 'JPY')
+                BEGIN
+                    SELECT RAISE(ABORT, 'Financial record amount or entry type is invalid');
+                END
+                """.trimIndent(),
+                """
                 CREATE TRIGGER IF NOT EXISTS trg_businesses_currency_update
                 BEFORE UPDATE OF currency ON businesses
                 FOR EACH ROW
