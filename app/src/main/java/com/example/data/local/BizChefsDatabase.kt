@@ -97,8 +97,17 @@ abstract class BizChefsDatabase : RoomDatabase() {
                  AND EXISTS (
                     SELECT 1 FROM ai_agents a
                     WHERE a.id = NEW.assignedAgentId
-                      AND a.businessId IS NOT NULL
-                      AND a.businessId IS NOT NEW.businessId
+                      AND (
+                        (a.businessId IS NOT NULL AND a.businessId IS NOT NEW.businessId)
+                        OR (
+                            a.businessId IS NULL
+                            AND NEW.businessId IS NOT NULL
+                            AND NOT EXISTS (
+                                SELECT 1 FROM businesses b
+                                WHERE b.id = NEW.businessId AND b.ownerId = a.ownerId
+                            )
+                        )
+                      )
                  )
                 BEGIN
                     SELECT RAISE(ABORT, 'Task and assigned agent business scopes do not match');
@@ -112,8 +121,17 @@ abstract class BizChefsDatabase : RoomDatabase() {
                  AND EXISTS (
                     SELECT 1 FROM ai_agents a
                     WHERE a.id = NEW.assignedAgentId
-                      AND a.businessId IS NOT NULL
-                      AND a.businessId IS NOT NEW.businessId
+                      AND (
+                        (a.businessId IS NOT NULL AND a.businessId IS NOT NEW.businessId)
+                        OR (
+                            a.businessId IS NULL
+                            AND NEW.businessId IS NOT NULL
+                            AND NOT EXISTS (
+                                SELECT 1 FROM businesses b
+                                WHERE b.id = NEW.businessId AND b.ownerId = a.ownerId
+                            )
+                        )
+                      )
                  )
                 BEGIN
                     SELECT RAISE(ABORT, 'Task and assigned agent business scopes do not match');
@@ -126,8 +144,17 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 WHEN EXISTS (
                     SELECT 1 FROM ai_agents a
                     WHERE a.id = NEW.agentId
-                      AND a.businessId IS NOT NULL
-                      AND a.businessId IS NOT NEW.businessId
+                      AND (
+                        (a.businessId IS NOT NULL AND a.businessId IS NOT NEW.businessId)
+                        OR (
+                            a.businessId IS NULL
+                            AND NEW.businessId IS NOT NULL
+                            AND NOT EXISTS (
+                                SELECT 1 FROM businesses b
+                                WHERE b.id = NEW.businessId AND b.ownerId = a.ownerId
+                            )
+                        )
+                      )
                  )
                 BEGIN
                     SELECT RAISE(ABORT, 'Approval and agent business scopes do not match');
@@ -140,8 +167,17 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 WHEN EXISTS (
                     SELECT 1 FROM ai_agents a
                     WHERE a.id = NEW.agentId
-                      AND a.businessId IS NOT NULL
-                      AND a.businessId IS NOT NEW.businessId
+                      AND (
+                        (a.businessId IS NOT NULL AND a.businessId IS NOT NEW.businessId)
+                        OR (
+                            a.businessId IS NULL
+                            AND NEW.businessId IS NOT NULL
+                            AND NOT EXISTS (
+                                SELECT 1 FROM businesses b
+                                WHERE b.id = NEW.businessId AND b.ownerId = a.ownerId
+                            )
+                        )
+                      )
                  )
                 BEGIN
                     SELECT RAISE(ABORT, 'Approval and agent business scopes do not match');
@@ -155,8 +191,17 @@ abstract class BizChefsDatabase : RoomDatabase() {
                  AND EXISTS (
                     SELECT 1 FROM ai_agents a
                     WHERE a.id = NEW.agentId
-                      AND a.businessId IS NOT NULL
-                      AND a.businessId IS NOT NEW.businessId
+                      AND (
+                        (a.businessId IS NOT NULL AND a.businessId IS NOT NEW.businessId)
+                        OR (
+                            a.businessId IS NULL
+                            AND NEW.businessId IS NOT NULL
+                            AND NOT EXISTS (
+                                SELECT 1 FROM businesses b
+                                WHERE b.id = NEW.businessId AND b.ownerId = a.ownerId
+                            )
+                        )
+                      )
                  )
                 BEGIN
                     SELECT RAISE(ABORT, 'Assistant message and agent business scopes do not match');
@@ -170,8 +215,17 @@ abstract class BizChefsDatabase : RoomDatabase() {
                  AND EXISTS (
                     SELECT 1 FROM ai_agents a
                     WHERE a.id = NEW.agentId
-                      AND a.businessId IS NOT NULL
-                      AND a.businessId IS NOT NEW.businessId
+                      AND (
+                        (a.businessId IS NOT NULL AND a.businessId IS NOT NEW.businessId)
+                        OR (
+                            a.businessId IS NULL
+                            AND NEW.businessId IS NOT NULL
+                            AND NOT EXISTS (
+                                SELECT 1 FROM businesses b
+                                WHERE b.id = NEW.businessId AND b.ownerId = a.ownerId
+                            )
+                        )
+                      )
                  )
                 BEGIN
                     SELECT RAISE(ABORT, 'Assistant message and agent business scopes do not match');
