@@ -96,7 +96,17 @@ interface BusinessTaskDao {
         """
         UPDATE business_tasks SET status = :status
         WHERE id = :id AND (
-            businessId IN (SELECT id FROM businesses WHERE ownerId = :ownerId)
+            (
+                businessId IN (SELECT id FROM businesses WHERE ownerId = :ownerId)
+                AND (
+                    assignedAgentId IS NULL OR EXISTS (
+                        SELECT 1 FROM ai_agents a
+                        WHERE a.id = business_tasks.assignedAgentId
+                          AND a.ownerId = :ownerId
+                          AND (a.businessId IS NULL OR a.businessId = business_tasks.businessId)
+                    )
+                )
+            )
             OR (
                 businessId IS NULL AND (
                     assignedAgentId IS NULL OR assignedAgentId IN (
@@ -113,7 +123,17 @@ interface BusinessTaskDao {
         """
         DELETE FROM business_tasks
         WHERE id = :id AND (
-            businessId IN (SELECT id FROM businesses WHERE ownerId = :ownerId)
+            (
+                businessId IN (SELECT id FROM businesses WHERE ownerId = :ownerId)
+                AND (
+                    assignedAgentId IS NULL OR EXISTS (
+                        SELECT 1 FROM ai_agents a
+                        WHERE a.id = business_tasks.assignedAgentId
+                          AND a.ownerId = :ownerId
+                          AND (a.businessId IS NULL OR a.businessId = business_tasks.businessId)
+                    )
+                )
+            )
             OR (
                 businessId IS NULL AND (
                     assignedAgentId IS NULL OR assignedAgentId IN (
