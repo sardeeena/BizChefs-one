@@ -43,6 +43,25 @@ class DatabaseScopeInvariantTest {
             db.financialRecordDao().insert(
                 FinancialRecordEntity("financial_valid", "business_a", "REVENUE", "Valid currency", 100, "EGP", "Test", 1)
             )
+            assertSqlConstraint {
+                db.openHelper.writableDatabase.execSQL("UPDATE businesses SET currency = 'USD' WHERE id = 'business_a'")
+            }
+            assertSqlConstraint {
+                db.openHelper.writableDatabase.execSQL("UPDATE financial_records SET title = 'Tampered' WHERE id = 'financial_valid'")
+            }
+            assertSqlConstraint {
+                db.openHelper.writableDatabase.execSQL("DELETE FROM financial_records WHERE id = 'financial_valid'")
+            }
+
+            db.auditEventDao().insert(
+                AuditEventEntity("audit_valid", "owner_a", "OWNER", "business_a", "TEST_EVENT", "SUCCESS", "Immutable", 1)
+            )
+            assertSqlConstraint {
+                db.openHelper.writableDatabase.execSQL("UPDATE audit_events SET details = 'Tampered' WHERE id = 'audit_valid'")
+            }
+            assertSqlConstraint {
+                db.openHelper.writableDatabase.execSQL("DELETE FROM audit_events WHERE id = 'audit_valid'")
+            }
 
             // The ordinary FK checks that both parents exist; this trigger additionally checks ownership.
             assertSqlConstraint {
