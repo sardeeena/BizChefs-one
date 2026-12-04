@@ -445,6 +445,162 @@ class AuthorizationAndApprovalHardeningTest {
         assertTrue(repository.declinePreparedAssistantAction(prepared2).isSuccess)
         val conv = repository.observeConversation(PlaceholderAiRepository.conversationKeyFor(agent)).first()
         assertTrue(conv.any { it.kind == AssistantResponseKind.ACTION_REJECTED })
+
+        // A legacy/orphan prepared action with no persisted agent must never be mutable.
+        val orphanPayload = "Unverified orphan action"
+        val orphanHash = AuthorizationGuard.sha256Hex("create_task:$orphanPayload")
+        val orphanId = "msg_orphan_prepared"
+        db.assistantMessageDao().insert(
+            com.example.data.local.AssistantMessageEntity(
+                id = orphanId,
+                conversationKey = "personal_missing_agent",
+                sender = MessageSender.AI.name,
+                agentId = null,
+                agentName = "Missing Agent",
+                businessId = null,
+                text = "Orphan prepared action",
+                kind = AssistantResponseKind.ACTION_PREPARED.name,
+                actionId = "act_orphan_prepared",
+                proposedToolName = "create_task",
+                proposedToolPayload = orphanPayload,
+                payloadHash = orphanHash,
+                approvalId = null,
+                actionResolved = false,
+                createdAt = System.currentTimeMillis()
+            )
+        )
+        val orphanAction = AssistantMessage(
+            id = orphanId,
+            conversationKey = "personal_missing_agent",
+            sender = MessageSender.AI,
+            agentId = null,
+            agentName = "Missing Agent",
+            businessId = null,
+            text = "Orphan prepared action",
+            kind = AssistantResponseKind.ACTION_PREPARED,
+            actionId = "act_orphan_prepared",
+            proposedToolName = "create_task",
+            proposedToolPayload = orphanPayload,
+            payloadHash = orphanHash,
+            createdAt = System.currentTimeMillis()
+        )
+        assertTrue(repository.declinePreparedAssistantAction(orphanAction).isFailure)
+        assertFalse(db.assistantMessageDao().getById(orphanId)!!.actionResolved)
+    }
+
+
+    @Test
+    fun `conversation clear validates persisted agent and business ownership before deleting`() = runTest {
+        repository.initializeOwner("Owner A", "", "4821").getOrThrow()
+        val ownedBusiness = repository.createBusiness("Owner A Operations", "Services", "USD", "").getOrThrow()
+        val ownedAgent = repository.createAiAgent(
+            businessId = ownedBusiness.id,
+            name = "Owner A Agent",
+            role = AgentRole.OPERATIONS_MANAGER,
+            responsibilities = "Owned",
+            permissions = setOf(AgentPermission.READ_TASKS),
+            requireApproval = false
+        ).getOrThrow()
+        val foreignBusinessId = "biz_foreign_001"
+        val foreignAgentId = "agent_foreign_001"
+        val now = System.currentTimeMillis()
+        db.ownerWorkspaceDao().insertIfAbsent(OwnerWorkspaceEntity("owner_foreign", "Owner B", now, now))
+        db.businessDao().upsert(
+            BusinessEntity(foreignBusinessId, "owner_foreign", "Owner B Business", "Services", "USD", "", true, now)
+        )
+        db.aiAgentDao().upsert(
+            AiAgentEntity(
+                id = foreignAgentId,
+                ownerId = "owner_foreign",
+                businessId = foreignBusinessId,
+                name = "Owner B Agent",
+                role = AgentRole.OPERATIONS_MANAGER.name,
+                responsibilities = "Foreign",
+                permissionsCsv = AgentPermission.READ_TASKS.name,
+                requireOwnerApproval = false,
+                status = AgentStatus.ACTIVE.name,
+                lastActiveAt = null,
+                createdAt = now
+            )
+        )
+        val foreignKey = "biz_${foreignBusinessId}_${foreignAgentId}"
+        val foreignMessage = com.example.data.local.AssistantMessageEntity(
+            id = "msg_foreign_001",
+            conversationKey = foreignKey,
+            sender = MessageSender.AI.name,
+            agentId = foreignAgentId,
+            agentName = "Owner B Agent",
+            businessId = foreignBusinessId,
+            text = "Private foreign conversation",
+            kind = AssistantResponseKind.ANSWER.name,
+            actionId = null,
+            proposedToolName = null,
+            proposedToolPayload = null,
+            payloadHash = null,
+            approvalId = null,
+            actionResolved = false,
+            createdAt = now
+        )
+        db.assistantMessageDao().insert(foreignMessage)
+
+        val denied = runCatching { repository.clearConversation(foreignKey) }
+        assertTrue("Foreign conversation deletion must be denied", denied.isFailure)
+        assertEquals(1, db.assistantMessageDao().getByConversation(foreignKey).size)
+        assertTrue(
+            "Saving a foreign agent message must be denied",
+            runCatching {
+                repository.saveAssistantMessage(
+                    AssistantMessage(
+                        id = "msg_foreign_injection",
+                        conversationKey = foreignKey,
+                        sender = MessageSender.AI,
+                        agentId = foreignAgentId,
+                        agentName = "Owner B Agent",
+                        businessId = foreignBusinessId,
+                        text = "Injected foreign message",
+                        kind = AssistantResponseKind.ANSWER,
+                        createdAt = now
+                    )
+                )
+            }.isFailure
+        )
+
+        val ownedKey = "biz_${ownedBusiness.id}_${ownedAgent.id}"
+        repository.saveAssistantMessage(
+            AssistantMessage(
+                id = "msg_owned_001",
+                conversationKey = ownedKey,
+                sender = MessageSender.AI,
+                agentId = ownedAgent.id,
+                agentName = ownedAgent.name,
+                businessId = ownedBusiness.id,
+                text = "Owned conversation",
+                kind = AssistantResponseKind.ANSWER,
+                createdAt = now
+            )
+        )
+        repository.clearConversation(ownedKey)
+        assertTrue(db.assistantMessageDao().getByConversation(ownedKey).isEmpty())
+
+        // Personal Operator conversations may reference an owned business while retaining
+        // the personal key; clearing must validate both relations without rejecting this case.
+        val personalAgent = repository.agentsFlow.first().first { it.businessId == null }
+        val personalKey = "personal_${personalAgent.id}"
+        repository.saveAssistantMessage(
+            AssistantMessage(
+                id = "msg_personal_owned_business",
+                conversationKey = personalKey,
+                sender = MessageSender.AI,
+                agentId = personalAgent.id,
+                agentName = personalAgent.name,
+                businessId = ownedBusiness.id,
+                text = "Personal operator business context",
+                kind = AssistantResponseKind.ANSWER,
+                createdAt = now + 1
+            )
+        )
+        repository.clearConversation(personalKey)
+        assertTrue(db.assistantMessageDao().getByConversation(personalKey).isEmpty())
     }
 
     @Test
