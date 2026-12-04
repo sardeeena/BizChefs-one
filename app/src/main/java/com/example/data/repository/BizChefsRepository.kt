@@ -1741,7 +1741,44 @@ class BizChefsRepository(
         outcome: String,
         details: String
     ) {
-        insertAuditInternal(actorId, actorRole, businessId, action, outcome, details)
+        val session = vault.sessionFlow.first()
+        when (actorRole) {
+            UserRole.OWNER -> {
+                val isUnconfiguredUnlockFailure = session.ownerId.isBlank() &&
+                    actorId == "unknown" &&
+                    action in setOf("WORKSPACE_UNLOCK", "WORKSPACE_UNLOCK_THROTTLED") &&
+                    outcome == "DENIED"
+                if (!isUnconfiguredUnlockFailure && (session.ownerId.isBlank() || actorId != session.ownerId)) {
+                    throw SecurityException("Audit owner identity does not match the local workspace.")
+                }
+            }
+            UserRole.OPERATOR -> {
+                AuthorizationGuard.requireUnlockedOwner(session)
+                val agent = db.aiAgentDao().getById(actorId)
+                    ?: throw SecurityException("Audit operator identity is not a registered agent.")
+                if (agent.ownerId != session.ownerId) {
+                    throw SecurityException("Cross-tenant audit actor attribution denied.")
+                }
+                if (agent.businessId != null && agent.businessId != businessId) {
+                    throw SecurityException("Audit business scope does not match the operator.")
+                }
+            }
+            UserRole.MANAGER, UserRole.VIEWER -> {
+                throw SecurityException("This local app version does not authorize this audit actor role.")
+            }
+        }
+
+        // A denied cross-workspace attempt may name a foreign business. Keep the attempt
+        // in the scrubbed details, but never attach a foreign business FK to this owner's audit.
+        val safeBusinessId = if (businessId == null) {
+            null
+        } else {
+            val target = db.businessDao().getById(businessId)
+            if (target?.ownerId == session.ownerId) businessId
+            else if (outcome == "DENIED") null
+            else throw SecurityException("Audit event cannot be attached to a foreign business.")
+        }
+        insertAuditInternal(actorId, actorRole, safeBusinessId, action, outcome, details)
     }
 
     private suspend fun insertAuditInternal(
