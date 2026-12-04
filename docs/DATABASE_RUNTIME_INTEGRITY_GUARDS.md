@@ -7,7 +7,7 @@ Room's generated v3 schema uses single-column foreign keys. Those keys prove tha
 ## Installation lifecycle
 
 - The callback installs guards on both fresh database creation and every database open.
-- Guard installation uses `CREATE TRIGGER IF NOT EXISTS`, so it is repeatable and safe for existing v3 databases.
+- Guard installation uses `CREATE TRIGGER IF NOT EXISTS`, so it is repeatable and safe for existing v3 databases. The previous conditional business-owner trigger is explicitly dropped before the new immutable-owner trigger is installed, so already-opened v3 databases receive the stronger rule on their next open.
 - Foreign-key enforcement remains enabled with `PRAGMA foreign_keys = ON` in `onOpen`, outside Room migration transactions.
 - No Room entity, column, index, identity hash, or schema version is changed by these triggers. The Room schema remains v3.
 - Do not remove the callback or bypass it in production database builders.
