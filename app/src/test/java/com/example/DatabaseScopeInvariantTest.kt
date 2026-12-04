@@ -33,6 +33,7 @@ class DatabaseScopeInvariantTest {
             db.ownerWorkspaceDao().insertIfAbsent(OwnerWorkspaceEntity("owner_b", "Owner B", 1, 1))
             db.businessDao().upsert(business("business_a", "owner_a"))
             db.businessDao().upsert(business("business_b", "owner_a"))
+            db.businessDao().upsert(business("business_foreign", "owner_b"))
 
             // Ledger currency must remain consistent with the business currency at the DB boundary.
             assertSqlConstraint {
@@ -70,22 +71,34 @@ class DatabaseScopeInvariantTest {
 
             db.aiAgentDao().upsert(agent("agent_a", "owner_a", "business_a"))
             db.aiAgentDao().upsert(agent("agent_global", "owner_a", null))
+            assertSqlConstraint {
+                db.openHelper.writableDatabase.execSQL("UPDATE ai_agents SET ownerId = 'owner_b' WHERE id = 'agent_a'")
+            }
 
             assertSqlConstraint {
                 db.businessTaskDao().upsert(task("task_cross", "business_b", "agent_a"))
             }
             // Owner-level agents intentionally may act across the owner's businesses.
             db.businessTaskDao().upsert(task("task_global", "business_b", "agent_global"))
+            assertSqlConstraint {
+                db.openHelper.writableDatabase.execSQL("UPDATE business_tasks SET assignedAgentId = 'agent_a' WHERE id = 'task_global'")
+            }
 
             assertSqlConstraint {
                 db.approvalRequestDao().insert(approval("approval_cross", "business_b", "agent_a"))
             }
             db.approvalRequestDao().insert(approval("approval_global", "business_b", "agent_global"))
+            assertSqlConstraint {
+                db.openHelper.writableDatabase.execSQL("UPDATE approval_requests SET agentId = 'agent_a' WHERE id = 'approval_global'")
+            }
 
             assertSqlConstraint {
                 db.assistantMessageDao().insert(message("message_cross", "business_b", "agent_a"))
             }
             db.assistantMessageDao().insert(message("message_global", "business_b", "agent_global"))
+            assertSqlConstraint {
+                db.openHelper.writableDatabase.execSQL("UPDATE assistant_messages SET agentId = 'agent_a' WHERE id = 'message_global'")
+            }
 
             db.automationDao().upsertRule(rule("rule_a", "business_a"))
             db.automationDao().upsertRule(rule("rule_b", "business_b"))
@@ -95,6 +108,13 @@ class DatabaseScopeInvariantTest {
             }
 
             db.automationDao().insertLog(log("log_first", "rule_a", "business_a", "global-idempotency-key"))
+            db.automationDao().insertLog(log("log_update", "rule_b", "business_b", "unique-update-key"))
+            assertSqlConstraint {
+                db.openHelper.writableDatabase.execSQL("UPDATE automation_logs SET businessId = 'business_a' WHERE id = 'log_update'")
+            }
+            assertSqlConstraint {
+                db.openHelper.writableDatabase.execSQL("UPDATE automation_logs SET idempotencyKey = 'global-idempotency-key' WHERE id = 'log_update'")
+            }
             // Idempotency is global across rules, matching repository lookup semantics.
             assertSqlConstraint {
                 db.automationDao().insertLog(log("log_duplicate", "rule_b", "business_b", "global-idempotency-key"))
