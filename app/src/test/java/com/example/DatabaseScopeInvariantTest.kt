@@ -74,6 +74,10 @@ class DatabaseScopeInvariantTest {
             assertSqlConstraint {
                 db.openHelper.writableDatabase.execSQL("UPDATE ai_agents SET ownerId = 'owner_b' WHERE id = 'agent_a'")
             }
+            // Changing a business owner must not invalidate an already-linked business-scoped agent.
+            assertSqlConstraint {
+                db.openHelper.writableDatabase.execSQL("UPDATE businesses SET ownerId = 'owner_b' WHERE id = 'business_a'")
+            }
 
             assertSqlConstraint {
                 db.businessTaskDao().upsert(task("task_cross", "business_b", "agent_a"))
@@ -107,6 +111,11 @@ class DatabaseScopeInvariantTest {
             }
             assertSqlConstraint {
                 db.openHelper.writableDatabase.execSQL("UPDATE assistant_messages SET agentId = 'agent_a' WHERE id = 'message_global'")
+            }
+            // Owner-level agents may span their owner's businesses, but reassignment of that
+            // business must be blocked while task, approval, or conversation records still refer to them.
+            assertSqlConstraint {
+                db.openHelper.writableDatabase.execSQL("UPDATE businesses SET ownerId = 'owner_b' WHERE id = 'business_b'")
             }
 
             db.automationDao().upsertRule(rule("rule_a", "business_a"))
