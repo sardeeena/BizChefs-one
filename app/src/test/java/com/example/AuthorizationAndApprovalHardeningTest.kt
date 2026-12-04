@@ -89,6 +89,60 @@ class AuthorizationAndApprovalHardeningTest {
     }
 
     @Test
+    fun `audit actor identity cannot be spoofed across owners or businesses`() = runTest {
+        repository.initializeOwner("Owner A", "", "4821").getOrThrow()
+        val ownedBusiness = repository.createBusiness("Owner A Business", "Services", "EGP", "").getOrThrow()
+        val ownedAgent = repository.createAiAgent(
+            businessId = ownedBusiness.id,
+            name = "Owned Operator",
+            role = AgentRole.OPERATIONS_MANAGER,
+            responsibilities = "Operations",
+            permissions = setOf(AgentPermission.READ_TASKS),
+            requireApproval = false
+        ).getOrThrow()
+
+        assertTrue(
+            runCatching {
+                repository.logAudit("owner_foreign", UserRole.OWNER, null, "SPOOFED_OWNER_EVENT", "SUCCESS", "Must be rejected")
+            }.isFailure
+        )
+
+        val now = System.currentTimeMillis()
+        db.ownerWorkspaceDao().insertIfAbsent(OwnerWorkspaceEntity("owner_foreign", "Foreign Owner", now, now))
+        db.businessDao().upsert(
+            BusinessEntity("biz_foreign_audit", "owner_foreign", "Foreign Business", "Services", "EGP", "", true, now)
+        )
+        db.aiAgentDao().upsert(
+            AiAgentEntity(
+                id = "agent_foreign_audit", ownerId = "owner_foreign", businessId = "biz_foreign_audit",
+                name = "Foreign Operator", role = AgentRole.OPERATIONS_MANAGER.name,
+                responsibilities = "Foreign", permissionsCsv = AgentPermission.READ_TASKS.name,
+                requireOwnerApproval = false, status = AgentStatus.ACTIVE.name,
+                lastActiveAt = null, createdAt = now
+            )
+        )
+
+        assertTrue(
+            runCatching {
+                repository.logAudit("agent_foreign_audit", UserRole.OPERATOR, "biz_foreign_audit", "SPOOFED_OPERATOR_EVENT", "SUCCESS", "Must be rejected")
+            }.isFailure
+        )
+        assertTrue(
+            runCatching {
+                repository.logAudit(ownedAgent.id, UserRole.OPERATOR, "biz_foreign_audit", "CROSS_BUSINESS_AUDIT", "SUCCESS", "Must be rejected")
+            }.isFailure
+        )
+
+        repository.logAudit(
+            repository.sessionFlow.first().ownerId, UserRole.OWNER, ownedBusiness.id,
+            "OWNER_AUDIT_TEST", "SUCCESS", "Authorized event"
+        )
+        assertTrue(repository.auditEventsFlow.first().any { it.action == "OWNER_AUDIT_TEST" })
+        assertFalse(repository.auditEventsFlow.first().any { it.action == "SPOOFED_OWNER_EVENT" })
+        assertFalse(repository.auditEventsFlow.first().any { it.action == "SPOOFED_OPERATOR_EVENT" })
+    }
+
+    @Test
     fun `locked session blocks reads and writes and cross-owner records stay isolated`() = runTest {
         repository.initializeOwner("Tariq", "", "4821").getOrThrow()
         val myBiz = repository.createBusiness("Tariq Ops", "Tech", "USD", "").getOrThrow()
