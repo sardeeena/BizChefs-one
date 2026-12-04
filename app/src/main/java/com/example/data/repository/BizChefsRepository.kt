@@ -1692,6 +1692,15 @@ class BizChefsRepository(
             if (ag.ownerId != session.ownerId) {
                 throw SecurityException("Cross-tenant assistant message write denied.")
             }
+            if (ag.businessId != null && ag.businessId != message.businessId) {
+                throw SecurityException("Assistant message does not match the agent's business scope.")
+            }
+            val expectedKey = if (ag.businessId == null) "personal_${ag.id}" else "biz_${ag.businessId}_${ag.id}"
+            if (message.conversationKey != expectedKey) {
+                throw SecurityException("Assistant message conversation key does not match its agent.")
+            }
+        } else {
+            throw SecurityException("Assistant messages must be associated with an authorized agent.")
         }
         db.assistantMessageDao().insert(message.toEntity())
     }
@@ -1712,9 +1721,13 @@ class BizChefsRepository(
                     ?: throw SecurityException("Conversation ownership cannot be verified.")
                 val agent = db.aiAgentDao().getById(agentId)
                     ?: throw SecurityException("Conversation agent no longer exists.")
-                if (agent.ownerId != session.ownerId || agent.businessId != message.businessId) {
+                if (agent.ownerId != session.ownerId ||
+                    (agent.businessId != null && agent.businessId != message.businessId)
+                ) {
                     throw SecurityException("Cross-tenant conversation clear denied.")
                 }
+                // A personal operator may discuss an owned business while retaining its
+                // personal conversation key. A business-scoped agent must match exactly.
                 val expectedKey = if (agent.businessId == null) {
                     "personal_${agent.id}"
                 } else {
