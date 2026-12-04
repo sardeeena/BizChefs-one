@@ -1,0 +1,196 @@
+package com.example
+
+import android.content.Context
+import android.database.sqlite.SQLiteConstraintException
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.*
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.fail
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class DatabaseScopeInvariantTest {
+
+    private val context: Context
+        get() = ApplicationProvider.getApplicationContext()
+
+    @Test
+    fun `database rejects cross-owner and cross-business references but permits owner-level agents`() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(context, BizChefsDatabase::class.java)
+            .addCallback(BizChefsDatabase.INTEGRITY_CALLBACK)
+            .allowMainThreadQueries()
+            .build()
+
+        try {
+            db.ownerWorkspaceDao().insertIfAbsent(OwnerWorkspaceEntity("owner_a", "Owner A", 1, 1))
+            db.ownerWorkspaceDao().insertIfAbsent(OwnerWorkspaceEntity("owner_b", "Owner B", 1, 1))
+            db.businessDao().upsert(business("business_a", "owner_a"))
+            db.businessDao().upsert(business("business_b", "owner_b"))
+
+            // The ordinary FK checks that both parents exist; this trigger additionally checks ownership.
+            assertSqlConstraint {
+                db.aiAgentDao().upsert(agent("agent_foreign", "owner_b", "business_a"))
+            }
+
+            db.aiAgentDao().upsert(agent("agent_a", "owner_a", "business_a"))
+            db.aiAgentDao().upsert(agent("agent_global", "owner_a", null))
+
+            assertSqlConstraint {
+                db.businessTaskDao().upsert(task("task_cross", "business_b", "agent_a"))
+            }
+            // Owner-level agents intentionally may act across the owner's businesses.
+            db.businessTaskDao().upsert(task("task_global", "business_b", "agent_global"))
+
+            assertSqlConstraint {
+                db.approvalRequestDao().insert(approval("approval_cross", "business_b", "agent_a"))
+            }
+            db.approvalRequestDao().insert(approval("approval_global", "business_b", "agent_global"))
+
+            assertSqlConstraint {
+                db.assistantMessageDao().insert(message("message_cross", "business_b", "agent_a"))
+            }
+            db.assistantMessageDao().insert(message("message_global", "business_b", "agent_global"))
+
+            db.automationDao().upsertRule(rule("rule_a", "business_a"))
+            db.automationDao().upsertRule(rule("rule_b", "business_b"))
+
+            assertSqlConstraint {
+                db.automationDao().insertLog(log("log_wrong_scope", "rule_a", "business_b", "key_wrong_scope"))
+            }
+
+            db.automationDao().insertLog(log("log_first", "rule_a", "business_a", "global-idempotency-key"))
+            // Idempotency is global across rules, matching repository lookup semantics.
+            assertSqlConstraint {
+                db.automationDao().insertLog(log("log_duplicate", "rule_b", "business_b", "global-idempotency-key"))
+            }
+            assertSqlConstraint {
+                db.automationDao().insertLog(log("log_blank", "rule_b", "business_b", "   "))
+            }
+
+            db.openHelper.writableDatabase.query("PRAGMA foreign_key_check").use {
+                assertEquals(0, it.count)
+            }
+            db.openHelper.writableDatabase.query("PRAGMA integrity_check").use {
+                assertEquals(true, it.moveToFirst())
+                assertEquals("ok", it.getString(0))
+            }
+        } finally {
+            db.close()
+        }
+    }
+
+    private fun business(id: String, ownerId: String) = BusinessEntity(
+        id = id,
+        ownerId = ownerId,
+        name = id,
+        industry = "Test",
+        currency = "EGP",
+        description = "",
+        active = true,
+        createdAt = 1
+    )
+
+    private fun agent(id: String, ownerId: String, businessId: String?) = AiAgentEntity(
+        id = id,
+        ownerId = ownerId,
+        businessId = businessId,
+        name = id,
+        role = "PERSONAL_ASSISTANT",
+        responsibilities = "Test",
+        permissionsCsv = "READ_TASKS,CREATE_TASKS",
+        requireOwnerApproval = true,
+        status = "ACTIVE",
+        lastActiveAt = null,
+        createdAt = 1
+    )
+
+    private fun task(id: String, businessId: String?, agentId: String?) = BusinessTaskEntity(
+        id = id,
+        businessId = businessId,
+        assignedAgentId = agentId,
+        title = id,
+        notes = "",
+        status = "PENDING",
+        priority = "MEDIUM",
+        dueAt = 10_000,
+        createdAt = 1
+    )
+
+    private fun approval(id: String, businessId: String?, agentId: String) = ApprovalRequestEntity(
+        id = id,
+        businessId = businessId,
+        agentId = agentId,
+        agentName = agentId,
+        actionId = "action_$id",
+        actionType = "CREATE_TASK",
+        summary = "Test approval",
+        payloadJson = "{}",
+        payloadHash = "test-hash",
+        status = "PENDING",
+        expiresAt = 10_000,
+        createdAt = 1,
+        resolvedAt = null,
+        resolvedBy = null,
+        executionOutcome = null
+    )
+
+    private fun message(id: String, businessId: String?, agentId: String) = AssistantMessageEntity(
+        id = id,
+        conversationKey = "conversation_$id",
+        sender = "AI",
+        agentId = agentId,
+        agentName = agentId,
+        businessId = businessId,
+        text = "Test",
+        kind = "ANSWER",
+        actionId = null,
+        proposedToolName = null,
+        proposedToolPayload = null,
+        payloadHash = null,
+        approvalId = null,
+        actionResolved = false,
+        createdAt = 1
+    )
+
+    private fun rule(id: String, businessId: String?) = AutomationRuleEntity(
+        id = id,
+        businessId = businessId,
+        name = id,
+        trigger = "MANUAL_DISPATCH",
+        conditionText = "Always",
+        action = "NOTIFY_OWNER",
+        requireApproval = false,
+        enabled = true,
+        maxRetries = 0,
+        lastRunAt = null,
+        createdAt = 1
+    )
+
+    private fun log(id: String, ruleId: String, businessId: String?, key: String) = AutomationLogEntity(
+        id = id,
+        ruleId = ruleId,
+        ruleName = ruleId,
+        businessId = businessId,
+        idempotencyKey = key,
+        outcome = "EXECUTED",
+        attemptCount = 1,
+        succeeded = true,
+        message = "Test",
+        timestamp = 1
+    )
+
+    private suspend fun assertSqlConstraint(block: suspend () -> Unit) {
+        try {
+            block()
+            fail("Expected SQLite to reject the invalid relationship.")
+        } catch (_: SQLiteConstraintException) {
+            // Expected: the database-level invariant rejected the write.
+        }
+    }
+}
