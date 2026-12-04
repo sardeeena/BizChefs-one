@@ -29,7 +29,7 @@ interface BusinessDao {
     @Query("SELECT * FROM businesses WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): BusinessEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun upsert(entity: BusinessEntity)
 
     @Query("UPDATE businesses SET active = 0 WHERE id = :id AND ownerId = :ownerId")
@@ -44,7 +44,7 @@ interface BusinessMemberDao {
     @Query("SELECT * FROM business_members WHERE businessId = :businessId ORDER BY addedAt DESC")
     fun observeMembersForBusiness(businessId: String): Flow<List<BusinessMemberEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun upsert(entity: BusinessMemberEntity)
 
     @Query("DELETE FROM business_members WHERE id = :id AND businessId = :businessId")
@@ -62,7 +62,7 @@ interface AiAgentDao {
     @Query("SELECT * FROM ai_agents WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): AiAgentEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun upsert(entity: AiAgentEntity)
 
     @Query("UPDATE ai_agents SET status = :status WHERE id = :id AND ownerId = :ownerId")
@@ -83,7 +83,7 @@ interface BusinessTaskDao {
     @Query("SELECT * FROM business_tasks WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): BusinessTaskEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun upsert(entity: BusinessTaskEntity)
 
     @Query("UPDATE business_tasks SET status = :status WHERE id = :id")
@@ -150,7 +150,7 @@ interface NotificationDao {
     @Query("SELECT * FROM notifications WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): NotificationEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun upsert(entity: NotificationEntity)
 
     @Query("UPDATE notifications SET isRead = 1 WHERE id = :id")
@@ -184,7 +184,7 @@ interface AutomationDao {
     @Query("SELECT * FROM automation_logs WHERE idempotencyKey = :key LIMIT 1")
     suspend fun findLogByIdempotencyKey(key: String): AutomationLogEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun upsertRule(entity: AutomationRuleEntity)
 
     @Query("UPDATE automation_rules SET enabled = :enabled WHERE id = :id")
