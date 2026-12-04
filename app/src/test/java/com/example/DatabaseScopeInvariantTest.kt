@@ -57,6 +57,11 @@ class DatabaseScopeInvariantTest {
             }
             assertSqlConstraint {
                 db.financialRecordDao().insert(
+                    FinancialRecordEntity("financial_unsupported_currency", "business_a", "REVENUE", "Unsupported currency", 100, "CAD", "Test", 1)
+                )
+            }
+            assertSqlConstraint {
+                db.financialRecordDao().insert(
                     FinancialRecordEntity("financial_zero", "business_a", "REVENUE", "Zero amount", 0, "EGP", "Test", 1)
                 )
             }
