@@ -81,6 +81,9 @@ class DatabaseScopeInvariantTest {
             // Owner-level agents intentionally may act across the owner's businesses.
             db.businessTaskDao().upsert(task("task_global", "business_b", "agent_global"))
             assertSqlConstraint {
+                db.businessTaskDao().upsert(task("task_global_foreign", "business_foreign", "agent_global"))
+            }
+            assertSqlConstraint {
                 db.openHelper.writableDatabase.execSQL("UPDATE business_tasks SET assignedAgentId = 'agent_a' WHERE id = 'task_global'")
             }
 
@@ -89,6 +92,9 @@ class DatabaseScopeInvariantTest {
             }
             db.approvalRequestDao().insert(approval("approval_global", "business_b", "agent_global"))
             assertSqlConstraint {
+                db.approvalRequestDao().insert(approval("approval_global_foreign", "business_foreign", "agent_global"))
+            }
+            assertSqlConstraint {
                 db.openHelper.writableDatabase.execSQL("UPDATE approval_requests SET agentId = 'agent_a' WHERE id = 'approval_global'")
             }
 
@@ -96,6 +102,9 @@ class DatabaseScopeInvariantTest {
                 db.assistantMessageDao().insert(message("message_cross", "business_b", "agent_a"))
             }
             db.assistantMessageDao().insert(message("message_global", "business_b", "agent_global"))
+            assertSqlConstraint {
+                db.assistantMessageDao().insert(message("message_global_foreign", "business_foreign", "agent_global"))
+            }
             assertSqlConstraint {
                 db.openHelper.writableDatabase.execSQL("UPDATE assistant_messages SET agentId = 'agent_a' WHERE id = 'message_global'")
             }
