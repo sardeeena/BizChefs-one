@@ -181,7 +181,24 @@ class DatabaseScopeInvariantTest {
             .build()
         try {
             legacyDb.ownerWorkspaceDao().insertIfAbsent(OwnerWorkspaceEntity("owner_a", "Owner A", 1, 1))
+            legacyDb.ownerWorkspaceDao().insertIfAbsent(OwnerWorkspaceEntity("owner_b", "Owner B", 1, 1))
             legacyDb.businessDao().upsert(business("business_a", "owner_a"))
+            legacyDb.businessDao().upsert(business("business_empty_transfer", "owner_a"))
+            // Simulate the older conditional trigger already installed on existing v3 databases.
+            legacyDb.openHelper.writableDatabase.execSQL(
+                """
+                CREATE TRIGGER trg_businesses_owner_change_scope_guard
+                BEFORE UPDATE OF ownerId ON businesses
+                FOR EACH ROW
+                WHEN EXISTS (
+                    SELECT 1 FROM ai_agents a
+                    WHERE a.businessId = OLD.id AND a.ownerId IS NOT NEW.ownerId
+                )
+                BEGIN
+                    SELECT RAISE(ABORT, 'Business ownership cannot change while agent-scoped records belong to another owner');
+                END
+                """.trimIndent()
+            )
             legacyDb.automationDao().upsertRule(rule("rule_a", "business_a"))
             // Simulate historical rows written before the runtime idempotency guard existed.
             legacyDb.automationDao().insertLog(log("legacy_log_1", "rule_a", "business_a", "legacy-duplicate-key"))
@@ -196,6 +213,14 @@ class DatabaseScopeInvariantTest {
             .build()
         try {
             val sql = guardedDb.openHelper.writableDatabase
+            // Opening an old database must replace the previous conditional owner trigger.
+            assertSqlConstraint {
+                sql.execSQL("UPDATE businesses SET ownerId = 'owner_b' WHERE id = 'business_empty_transfer'")
+            }
+            sql.query("SELECT ownerId FROM businesses WHERE id = 'business_empty_transfer'").use {
+                assertTrue(it.moveToFirst())
+                assertEquals("owner_a", it.getString(0))
+            }
             sql.query("SELECT COUNT(*) FROM automation_logs WHERE idempotencyKey = 'legacy-duplicate-key'").use {
                 assertTrue(it.moveToFirst())
                 assertEquals(2, it.getInt(0))
