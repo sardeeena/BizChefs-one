@@ -63,3 +63,8 @@ A v4 migration must not guess the owner of an ambiguous historical row. Before i
 ## Ledger compatibility finding
 
 The v2→v3 migration test fixture contains a historical `INCOME` ledger value. The previous domain mapper treated any unrecognized value as `REVENUE`, which could mislabel historical data. The accompanying code change introduces explicit legacy-only domain values for `INCOME` and unknown historical values. It does not rewrite stored rows and must not be used for new entries.
+
+
+## Additional quarantine-attribution warning
+
+The active PIN vault stores one configured owner identity, but the legacy migration can retain owner workspace rows from older data. The Room schema itself does not enforce that only one `owner_workspaces` row exists. Also, `legacy_quarantine` has no ownerId and `legacyQuarantineFlow` currently observes all quarantine rows after unlock. This is not a safe multi-owner review boundary: a quarantine payload may contain data originating from another historical owner. Do not expose this flow as a multi-owner-safe review screen until quarantine ownership is explicitly attributed and filtered. Do not delete or rewrite those rows as a workaround.
