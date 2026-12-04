@@ -90,6 +90,39 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 END
                 """.trimIndent(),
                 """
+                CREATE TRIGGER IF NOT EXISTS trg_businesses_owner_change_scope_guard
+                BEFORE UPDATE OF ownerId ON businesses
+                FOR EACH ROW
+                WHEN EXISTS (
+                    SELECT 1 FROM ai_agents a
+                    WHERE a.businessId = OLD.id AND a.ownerId IS NOT NEW.ownerId
+                )
+                OR EXISTS (
+                    SELECT 1 FROM business_tasks t
+                    JOIN ai_agents a ON a.id = t.assignedAgentId
+                    WHERE t.businessId = OLD.id
+                      AND a.businessId IS NULL
+                      AND a.ownerId IS NOT NEW.ownerId
+                )
+                OR EXISTS (
+                    SELECT 1 FROM approval_requests r
+                    JOIN ai_agents a ON a.id = r.agentId
+                    WHERE r.businessId = OLD.id
+                      AND a.businessId IS NULL
+                      AND a.ownerId IS NOT NEW.ownerId
+                )
+                OR EXISTS (
+                    SELECT 1 FROM assistant_messages m
+                    JOIN ai_agents a ON a.id = m.agentId
+                    WHERE m.businessId = OLD.id
+                      AND a.businessId IS NULL
+                      AND a.ownerId IS NOT NEW.ownerId
+                )
+                BEGIN
+                    SELECT RAISE(ABORT, 'Business ownership cannot change while agent-scoped records belong to another owner');
+                END
+                """.trimIndent(),
+                """
                 CREATE TRIGGER IF NOT EXISTS trg_business_tasks_agent_scope_insert
                 BEFORE INSERT ON business_tasks
                 FOR EACH ROW
