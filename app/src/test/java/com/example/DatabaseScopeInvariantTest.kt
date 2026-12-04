@@ -34,6 +34,14 @@ class DatabaseScopeInvariantTest {
             db.businessDao().upsert(business("business_a", "owner_a"))
             db.businessDao().upsert(business("business_b", "owner_a"))
             db.businessDao().upsert(business("business_foreign", "owner_b"))
+            assertSqlConstraint {
+                db.businessDao().upsert(business("business_unsupported_currency", "owner_a").copy(currency = "CAD"))
+            }
+            assertSqlConstraint {
+                db.openHelper.writableDatabase.execSQL("UPDATE businesses SET currency = 'CAD' WHERE id = 'business_b'")
+            }
+            db.businessDao().upsert(business("business_kwd", "owner_a").copy(currency = "KWD"))
+            db.businessDao().upsert(business("business_jpy", "owner_a").copy(currency = "JPY"))
 
             // Ownership is immutable even when a business has no linked agents or child records.
             assertSqlConstraint {
@@ -47,6 +55,32 @@ class DatabaseScopeInvariantTest {
                     FinancialRecordEntity("financial_wrong_currency", "business_a", "REVENUE", "Wrong currency", 100, "USD", "Test", 1)
                 )
             }
+            assertSqlConstraint {
+                db.financialRecordDao().insert(
+                    FinancialRecordEntity("financial_zero", "business_a", "REVENUE", "Zero amount", 0, "EGP", "Test", 1)
+                )
+            }
+            assertSqlConstraint {
+                db.financialRecordDao().insert(
+                    FinancialRecordEntity("financial_negative", "business_a", "EXPENSE", "Negative amount", -1, "EGP", "Test", 1)
+                )
+            }
+            assertSqlConstraint {
+                db.financialRecordDao().insert(
+                    FinancialRecordEntity("financial_overflow", "business_a", "REVENUE", "Too large", 10_000_000_000_000L, "EGP", "Test", 1)
+                )
+            }
+            assertSqlConstraint {
+                db.financialRecordDao().insert(
+                    FinancialRecordEntity("financial_bad_type", "business_a", "TRANSFER", "Invalid type", 100, "EGP", "Test", 1)
+                )
+            }
+            db.financialRecordDao().insert(
+                FinancialRecordEntity("financial_kwd", "business_kwd", "REVENUE", "KWD precision", 1234, "KWD", "Test", 1)
+            )
+            db.financialRecordDao().insert(
+                FinancialRecordEntity("financial_jpy", "business_jpy", "REVENUE", "JPY precision", 100, "JPY", "Test", 1)
+            )
             db.financialRecordDao().insert(
                 FinancialRecordEntity("financial_valid", "business_a", "REVENUE", "Valid currency", 100, "EGP", "Test", 1)
             )
