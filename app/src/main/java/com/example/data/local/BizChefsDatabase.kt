@@ -270,6 +270,7 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 WHEN NEW.amountCents <= 0
                   OR NEW.amountCents > 9999999999999
                   OR NEW.entryType NOT IN ('REVENUE', 'EXPENSE', 'INVOICE')
+                  OR NEW.currency NOT IN ('USD', 'EGP', 'AED', 'SAR', 'EUR', 'GBP', 'KWD', 'JPY')
                 BEGIN
                     SELECT RAISE(ABORT, 'Financial record amount or entry type is invalid');
                 END
