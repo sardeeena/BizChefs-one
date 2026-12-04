@@ -502,7 +502,11 @@ fun ApprovalRequest.toEntity() = ApprovalRequestEntity(
 fun FinancialRecordEntity.toDomain() = FinancialRecord(
     id = id,
     businessId = businessId,
-    entryType = LedgerEntryType.entries.firstOrNull { it.name == entryType } ?: LedgerEntryType.REVENUE,
+    entryType = when (entryType) {
+        "INCOME" -> LedgerEntryType.LEGACY_INCOME
+        else -> LedgerEntryType.entries.firstOrNull { it.name == entryType }
+            ?: LedgerEntryType.LEGACY_UNRECOGNIZED
+    },
     title = title,
     amountCents = amountCents,
     currency = currency,
