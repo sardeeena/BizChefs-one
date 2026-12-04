@@ -40,6 +40,7 @@ The migration system remains non-destructive. No destructive fallback, database 
 - Rejecting financial records whose currency does not match the business currency.
 - Rejecting automation logs whose business does not match their rule.
 - Enforcing global idempotency keys across different rules and rejecting blank keys.
+- Rejecting automation-log updates/deletes, including rule deletion that would cascade into its log history.
 - Rejecting updates/deletes to financial and audit history, and rejecting a currency change that would invalidate existing ledger rows.
 - Installing guards on an already-existing database without deleting historical duplicate log rows.
 
