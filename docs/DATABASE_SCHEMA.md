@@ -296,3 +296,14 @@ CREATE INDEX IF NOT EXISTS `index_legacy_quarantine_resolution` ON `legacy_quara
 - Run JVM, Robolectric, Security, Migration & Approval tests: `gradle :app:testDebugUnitTest`
 - Run Android Lint: `gradle :app:lintDebug`
 - CI emulator instrumented suite (requires emulator/KVM in GitHub Actions): `gradle :app:connectedDebugAndroidTest`
+
+
+## 7. Complete Fresh-Install SQL Artifact
+
+The complete SQL artifact for a **new/empty Room v3 database** is maintained at `database/fresh_install_v3.sql`. It is assembled from the committed KSP-generated Room v3 snapshot and includes all 14 tables, 24 indexes, Room identity metadata, and the 26 runtime integrity triggers installed by `BizChefsDatabase.INTEGRITY_CALLBACK`.
+
+- Use this script only when creating a new, empty database.
+- Never run it over an existing vault or use it as an upgrade mechanism.
+- Existing installations must upgrade through the app's non-destructive Room migrations.
+- After running it, `PRAGMA foreign_key_check` must return no rows and `PRAGMA integrity_check` must return `ok`.
+- When the Room schema version changes, regenerate the Room snapshot with KSP and create a new versioned fresh-install SQL artifact. Do not overwrite the v3 artifact or hand-edit the generated JSON/identity hash.
