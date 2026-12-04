@@ -472,6 +472,22 @@ class AuthorizationAndApprovalHardeningTest {
         assertEquals(concurrentRuns[0].id, concurrentRuns[1].id)
         assertEquals(1, repository.tasksFlow.first().size)
 
+        // The same global idempotency key used by different rules must still execute only once.
+        val secondRule = repository.createAutomationRule(
+            businessId = biz.id,
+            name = "Cross-rule Duplicate",
+            trigger = AutomationTrigger.MANUAL_DISPATCH,
+            conditionText = "Always",
+            action = AutomationAction.CREATE_TASK,
+            requireApproval = false
+        ).getOrThrow()
+        val crossRuleRuns = listOf(
+            async { repository.executeAutomationNow(autoTaskRule, idempotencyKey = "idem_cross_rule_1") },
+            async { repository.executeAutomationNow(secondRule, idempotencyKey = "idem_cross_rule_1") }
+        ).awaitAll().map { it.getOrThrow() }
+        assertEquals(crossRuleRuns[0].id, crossRuleRuns[1].id)
+        assertEquals(2, repository.tasksFlow.first().size)
+
         // Approval-gated automation creates QUEUED log and waits for Owner approval before executing task
         val gatedRule = repository.createAutomationRule(
             businessId = biz.id,
