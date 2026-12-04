@@ -326,6 +326,22 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 END
                 """.trimIndent(),
                 """
+                CREATE TRIGGER IF NOT EXISTS trg_automation_logs_append_only_update
+                BEFORE UPDATE ON automation_logs
+                FOR EACH ROW
+                BEGIN
+                    SELECT RAISE(ABORT, 'Automation logs are append-only');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_automation_logs_append_only_delete
+                BEFORE DELETE ON automation_logs
+                FOR EACH ROW
+                BEGIN
+                    SELECT RAISE(ABORT, 'Automation logs are append-only');
+                END
+                """.trimIndent(),
+                """
                 CREATE TRIGGER IF NOT EXISTS trg_automation_logs_idempotency_insert
                 BEFORE INSERT ON automation_logs
                 FOR EACH ROW
