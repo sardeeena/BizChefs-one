@@ -504,6 +504,24 @@ class AuthorizationAndApprovalHardeningTest {
         val denied = runCatching { repository.clearConversation(foreignKey) }
         assertTrue("Foreign conversation deletion must be denied", denied.isFailure)
         assertEquals(1, db.assistantMessageDao().getByConversation(foreignKey).size)
+        assertTrue(
+            "Saving a foreign agent message must be denied",
+            runCatching {
+                repository.saveAssistantMessage(
+                    AssistantMessage(
+                        id = "msg_foreign_injection",
+                        conversationKey = foreignKey,
+                        sender = MessageSender.AI,
+                        agentId = foreignAgentId,
+                        agentName = "Owner B Agent",
+                        businessId = foreignBusinessId,
+                        text = "Injected foreign message",
+                        kind = AssistantResponseKind.ANSWER,
+                        createdAt = now
+                    )
+                )
+            }.isFailure
+        )
 
         val ownedKey = "biz_${ownedBusiness.id}_${ownedAgent.id}"
         repository.saveAssistantMessage(
@@ -521,6 +539,26 @@ class AuthorizationAndApprovalHardeningTest {
         )
         repository.clearConversation(ownedKey)
         assertTrue(db.assistantMessageDao().getByConversation(ownedKey).isEmpty())
+
+        // Personal Operator conversations may reference an owned business while retaining
+        // the personal key; clearing must validate both relations without rejecting this case.
+        val personalAgent = repository.agentsFlow.first().first { it.businessId == null }
+        val personalKey = "personal_${personalAgent.id}"
+        repository.saveAssistantMessage(
+            AssistantMessage(
+                id = "msg_personal_owned_business",
+                conversationKey = personalKey,
+                sender = MessageSender.AI,
+                agentId = personalAgent.id,
+                agentName = personalAgent.name,
+                businessId = ownedBusiness.id,
+                text = "Personal operator business context",
+                kind = AssistantResponseKind.ANSWER,
+                createdAt = now + 1
+            )
+        )
+        repository.clearConversation(personalKey)
+        assertTrue(db.assistantMessageDao().getByConversation(personalKey).isEmpty())
     }
 
     @Test
