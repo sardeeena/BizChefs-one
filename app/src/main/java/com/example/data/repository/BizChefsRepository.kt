@@ -189,10 +189,12 @@ class BizChefsRepository(
     ) { session, ownedIds, ownedAgents, messages ->
         if (!session.isUnlocked) emptyList()
         else {
-            val ownedAgentIds = ownedAgents.mapTo(HashSet()) { it.id }
-            messages.filter {
-                (it.businessId == null || it.businessId in ownedIds) &&
-                    (it.agentId == null || it.agentId in ownedAgentIds)
+            val ownedAgentsById = ownedAgents.associateBy { it.id }
+            messages.filter { message ->
+                val agent = message.agentId?.let(ownedAgentsById::get)
+                (message.businessId == null || message.businessId in ownedIds) &&
+                    agent != null &&
+                    (agent.businessId == null || agent.businessId == message.businessId)
             }.map { it.toDomain() }
         }
     }
