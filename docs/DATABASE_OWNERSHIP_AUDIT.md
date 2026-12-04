@@ -65,6 +65,10 @@ A v4 migration must not guess the owner of an ambiguous historical row. Before i
 The v2→v3 migration test fixture contains a historical `INCOME` ledger value. The previous domain mapper treated any unrecognized value as `REVENUE`, which could mislabel historical data. The accompanying code change introduces explicit legacy-only domain values for `INCOME` and unknown historical values. It does not rewrite stored rows and must not be used for new entries.
 
 
-## Additional quarantine-attribution warning
+## Additional quarantine-attribution warning and mitigation
 
-The active PIN vault stores one configured owner identity, but the legacy migration can retain owner workspace rows from older data. The Room schema itself does not enforce that only one `owner_workspaces` row exists. Also, `legacy_quarantine` has no ownerId and `legacyQuarantineFlow` currently observes all quarantine rows after unlock. This is not a safe multi-owner review boundary: a quarantine payload may contain data originating from another historical owner. Do not expose this flow as a multi-owner-safe review screen until quarantine ownership is explicitly attributed and filtered. Do not delete or rewrite those rows as a workaround.
+The active PIN vault stores one configured owner identity, but the legacy migration can retain owner workspace rows from older data. The Room schema itself does not enforce that only one `owner_workspaces` row exists. The `legacy_quarantine` table has no ownerId, and its raw payload may contain data originating from another historical owner.
+
+**Mitigation applied after this audit:** `BizChefsRepository.legacyQuarantineFlow` now fails closed and emits an empty list. It no longer calls the unscoped `observeAll()` query after unlock. Existing quarantine rows and payloads remain untouched. The records are intentionally unavailable in the current UI/API until a reviewed migration provides authoritative ownership attribution; ambiguous rows must remain unassigned.
+
+This mitigation closes the direct repository-flow exposure, but it does not certify multi-owner isolation for the rest of the database. The other null/global record limitations above remain subject to the v4 design gate. Do not delete or rewrite quarantine rows as a workaround.
