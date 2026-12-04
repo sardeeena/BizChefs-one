@@ -1126,7 +1126,7 @@ class BizChefsRepository(
             throw cancelled
         } catch (e: Exception) {
             if (loadedOwnerId.isNotBlank()) {
-                runCatching {
+                try {
                     logAudit(
                         actorId = loadedOwnerId,
                         actorRole = UserRole.OWNER,
@@ -1135,6 +1135,10 @@ class BizChefsRepository(
                         outcome = "FAILED",
                         details = "Approval $approvalId rolled back due to execution failure: ${e.message ?: "error"}"
                     )
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // Preserve the original operation failure if audit fallback itself fails.
                 }
             }
             Result.failure(e)
@@ -1339,7 +1343,7 @@ class BizChefsRepository(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: Exception) {
-            runCatching {
+            try {
                 val ownerId = vault.sessionFlow.first().ownerId
                 if (ownerId.isNotBlank()) {
                     logAudit(
@@ -1351,6 +1355,10 @@ class BizChefsRepository(
                         details = e.message ?: "Prepared tool execution rejected"
                     )
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Preserve the prepared-action failure if audit fallback itself fails.
             }
             AssistantMessage(
                 id = "msg_${UUID.randomUUID().toString().take(8)}",
