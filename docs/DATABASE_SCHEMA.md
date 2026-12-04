@@ -38,7 +38,7 @@
 - **Previously released v2 (13 entities):** `MIGRATION_2_3` creates only `legacy_quarantine` and its two indexes. Existing v2 tables and rows are not rebuilt or deleted.
 - **v1 installation:** `MIGRATION_1_2` performs the non-destructive legacy repair/quarantine and invalidates unverified pending approvals; Room then runs `MIGRATION_2_3`. The latter uses `CREATE TABLE IF NOT EXISTS` so the quarantine table already created by the v1 migration is preserved.
 
-The Room KSP-generated v3 schema was verified in CI (14 entities; identity hash above) and is currently available in the successful workflow artifact. The repository still needs the exact generated file committed at `app/schemas/com.example.data.local.BizChefsDatabase/3.json` before the fresh-install schema package is considered complete. Never hand-author an identity hashes or schema JSON; commit the generated artifact verbatim.
+The Room KSP-generated v3 schema was verified in CI (14 entities; identity hash above). The exact generated v3 snapshot is included in this pull request at `app/schemas/com.example.data.local.BizChefsDatabase/3.json`, alongside the existing historical v1 and v2 snapshots. The three versioned JSON snapshots are the authoritative Room schema exports for fresh-install and migration verification. Never hand-author an identity hash or schema JSON; regenerate snapshots through Room KSP and commit the generated artifacts verbatim.
 
 ## 3. Exact SQLite DDL (must be verified against generated `3.json`)
 
