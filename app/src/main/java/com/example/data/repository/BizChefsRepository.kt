@@ -5,6 +5,7 @@ import com.example.data.comms.AndroidCommunicationRegistry
 import com.example.data.local.*
 import com.example.domain.model.*
 import com.example.security.AuthorizationGuard
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -25,6 +26,9 @@ class BizChefsRepository(
     private val commsRegistry: AndroidCommunicationRegistry
 ) {
     private val automationMutexes = ConcurrentHashMap<String, Mutex>()
+
+    @Volatile
+    internal var automationExecutionHookForTesting: (suspend () -> Unit)? = null
 
     @Volatile
     internal var approvalExecutionHookForTesting: ((ApprovalRequestEntity) -> Unit)? = null
@@ -1535,6 +1539,7 @@ class BizChefsRepository(
                     attempts++
                     try {
                         committedLog = db.withTransaction {
+                            automationExecutionHookForTesting?.invoke()
                             val resultMsg = when (dbRule.action) {
                                 AutomationAction.CREATE_TASK -> {
                                     db.businessTaskDao().upsert(
@@ -1598,8 +1603,10 @@ class BizChefsRepository(
                             db.automationDao().insertLog(executed.toEntity())
                             executed
                         }
-                    } catch (t: Throwable) {
-                        lastError = t
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (e: Exception) {
+                        lastError = e
                     }
                 }
 
@@ -1618,6 +1625,8 @@ class BizChefsRepository(
                     db.automationDao().insertLog(failedLog.toEntity())
                 }
                 Result.success(finalLog)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 Result.failure(e)
             }
