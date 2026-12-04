@@ -144,6 +144,31 @@ class OwnerSecurityHardeningTest {
     }
 
     @Test
+    fun `device reboot cannot bypass an active lockout even if wall clock moves forward`() = runTest {
+        val vault = newVault()
+        vault.initializeOwner("Tariq", "", "4821".toCharArray()).getOrThrow()
+        vault.lockSession()
+
+        assertTrue(vault.unlockWithPin("0001".toCharArray()) is UnlockOutcome.InvalidPin)
+        assertTrue(vault.unlockWithPin("0002".toCharArray()) is UnlockOutcome.InvalidPin)
+        assertTrue(vault.unlockWithPin("0003".toCharArray()) is UnlockOutcome.InvalidPin)
+        val fourth = vault.unlockWithPin("0004".toCharArray()) as UnlockOutcome.InvalidPin
+        assertEquals(15_000L, fourth.lockoutAppliedMs)
+
+        // Simulate reboot: monotonic time resets, while the user moves wall-clock time forward.
+        fakeEpochMs += 24 * 60 * 60 * 1_000L
+        fakeElapsedMs = 100L
+        val afterReboot = newVault()
+        val blocked = afterReboot.unlockWithPin("4821".toCharArray())
+        assertTrue(blocked is UnlockOutcome.LockedOut)
+        assertEquals(15_000L, (blocked as UnlockOutcome.LockedOut).remainingMs)
+
+        fakeElapsedMs += 15_001L
+        fakeEpochMs += 15_001L
+        assertTrue(afterReboot.unlockWithPin("4821".toCharArray()) is UnlockOutcome.Success)
+    }
+
+    @Test
     fun `background and inactivity auto lock enforce session security`() = runTest {
         val vault = newVault()
         vault.initializeOwner("Tariq", "", "4821".toCharArray()).getOrThrow()
