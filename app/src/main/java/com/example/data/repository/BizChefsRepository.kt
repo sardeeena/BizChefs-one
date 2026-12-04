@@ -1698,30 +1698,49 @@ class BizChefsRepository(
 
     suspend fun clearConversation(conversationKey: String) {
         val session = requireUnlockedSession()
-        if (conversationKey.startsWith("personal_")) {
-            val agentId = conversationKey.removePrefix("personal_")
-            val ag = db.aiAgentDao().getById(agentId)
-            if (ag != null && ag.ownerId != session.ownerId) {
-                throw SecurityException("Cross-tenant conversation clear denied.")
-            }
-        } else if (conversationKey.startsWith("biz_")) {
-            val parts = conversationKey.removePrefix("biz_").split("_", limit = 2)
-            if (parts.isNotEmpty() && parts[0].isNotBlank()) {
-                val biz = db.businessDao().getById(parts[0])
-                if (biz != null && biz.ownerId != session.ownerId) {
+        require(conversationKey.startsWith("personal_") || conversationKey.startsWith("biz_")) {
+            "Invalid conversation key."
+        }
+        db.withTransaction {
+            val messages = db.assistantMessageDao().getByConversation(conversationKey)
+            if (messages.isEmpty()) return@withTransaction
+
+            // Never parse IDs from the conversation key: generated business IDs themselves
+            // contain underscores. Derive authorization from the persisted message relations.
+            messages.forEach { message ->
+                val agentId = message.agentId
+                    ?: throw SecurityException("Conversation ownership cannot be verified.")
+                val agent = db.aiAgentDao().getById(agentId)
+                    ?: throw SecurityException("Conversation agent no longer exists.")
+                if (agent.ownerId != session.ownerId || agent.businessId != message.businessId) {
                     throw SecurityException("Cross-tenant conversation clear denied.")
                 }
+                val expectedKey = if (agent.businessId == null) {
+                    "personal_${agent.id}"
+                } else {
+                    "biz_${agent.businessId}_${agent.id}"
+                }
+                if (message.conversationKey != expectedKey || message.conversationKey != conversationKey) {
+                    throw SecurityException("Conversation key does not match its authorized agent scope.")
+                }
+                if (message.businessId != null) {
+                    AuthorizationGuard.requireBusinessOwnedAndActive(
+                        session = session,
+                        business = db.businessDao().getById(message.businessId),
+                        allowInactive = true
+                    )
+                }
             }
+            db.assistantMessageDao().clearConversation(conversationKey)
+            insertAuditInternal(
+                actorId = session.ownerId,
+                actorRole = UserRole.OWNER,
+                businessId = messages.first().businessId,
+                action = "ASSISTANT_CONVERSATION_CLEARED",
+                outcome = "SUCCESS",
+                details = "Cleared verified conversation '$conversationKey'"
+            )
         }
-        db.assistantMessageDao().clearConversation(conversationKey)
-        logAudit(
-            actorId = session.ownerId,
-            actorRole = UserRole.OWNER,
-            businessId = null,
-            action = "ASSISTANT_CONVERSATION_CLEARED",
-            outcome = "SUCCESS",
-            details = "Cleared conversation '$conversationKey'"
-        )
     }
 
     suspend fun recordAgentUsage(agentId: String) {
