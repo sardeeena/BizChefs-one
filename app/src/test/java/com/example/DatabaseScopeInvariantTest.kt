@@ -80,6 +80,12 @@ class DatabaseScopeInvariantTest {
                     FinancialRecordEntity("financial_bad_type", "business_a", "TRANSFER", "Invalid type", 100, "EGP", "Test", 1)
                 )
             }
+            // Historical INCOME is read-only compatibility data, never a valid new ledger write.
+            assertSqlConstraint {
+                db.financialRecordDao().insert(
+                    FinancialRecordEntity("financial_legacy_income_write", "business_a", "INCOME", "Legacy type write", 100, "EGP", "Test", 1)
+                )
+            }
             db.financialRecordDao().insert(
                 FinancialRecordEntity("financial_kwd", "business_kwd", "REVENUE", "KWD precision", 1234, "KWD", "Test", 1)
             )
