@@ -251,9 +251,7 @@ class BizChefsRepository(
         val cleanEmail = try {
             AuthorizationGuard.validateOptionalEmail(email)
         } catch (cancelled: CancellationException) {
-
             throw cancelled
-
         } catch (e: Exception) {
             return Result.failure(e)
         }
@@ -497,9 +495,7 @@ class BizChefsRepository(
             }
             Result.success(business)
         } catch (cancelled: CancellationException) {
-
             throw cancelled
-
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -528,9 +524,7 @@ class BizChefsRepository(
             }
             Result.success(Unit)
         } catch (cancelled: CancellationException) {
-
             throw cancelled
-
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -562,9 +556,7 @@ class BizChefsRepository(
             db.businessDao().deleteById(businessId, session.ownerId)
             Result.success(Unit)
         } catch (cancelled: CancellationException) {
-
             throw cancelled
-
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -609,9 +601,7 @@ class BizChefsRepository(
             }
             Result.success(Unit)
         } catch (cancelled: CancellationException) {
-
             throw cancelled
-
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -666,9 +656,7 @@ class BizChefsRepository(
             }
             Result.success(agent)
         } catch (cancelled: CancellationException) {
-
             throw cancelled
-
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -705,9 +693,7 @@ class BizChefsRepository(
             }
             Result.success(Unit)
         } catch (cancelled: CancellationException) {
-
             throw cancelled
-
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -779,9 +765,7 @@ class BizChefsRepository(
             }
             Result.failure(e)
         } catch (cancelled: CancellationException) {
-
             throw cancelled
-
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -823,9 +807,7 @@ class BizChefsRepository(
             }
             Result.success(Unit)
         } catch (cancelled: CancellationException) {
-
             throw cancelled
-
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -881,9 +863,7 @@ class BizChefsRepository(
             }
             Result.success(record)
         } catch (cancelled: CancellationException) {
-
             throw cancelled
-
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -987,9 +967,7 @@ class BizChefsRepository(
                             business = db.businessDao().getById(req.businessId)
                         )
                     } catch (cancelled: CancellationException) {
-
                         throw cancelled
-
                     } catch (e: Exception) {
                         insertAuditInternal(
                             actorId = session.ownerId,
@@ -1091,9 +1069,7 @@ class BizChefsRepository(
                         requiredPermission = requiredPerm
                     )
                 } catch (cancelled: CancellationException) {
-
                     throw cancelled
-
                 } catch (e: Exception) {
                     insertAuditInternal(
                         actorId = session.ownerId,
@@ -1147,9 +1123,7 @@ class BizChefsRepository(
             }
             if (outcomeError != null) Result.failure(outcomeError) else Result.success(Unit)
         } catch (cancelled: CancellationException) {
-
             throw cancelled
-
         } catch (e: Exception) {
             if (loadedOwnerId.isNotBlank()) {
                 runCatching {
@@ -1363,9 +1337,7 @@ class BizChefsRepository(
                 createdAt = now
             )
         } catch (cancelled: CancellationException) {
-
             throw cancelled
-
         } catch (e: Exception) {
             runCatching {
                 val ownerId = vault.sessionFlow.first().ownerId
@@ -1444,9 +1416,7 @@ class BizChefsRepository(
             }
             if (error != null) Result.failure(error) else Result.success(Unit)
         } catch (cancelled: CancellationException) {
-
             throw cancelled
-
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -1497,9 +1467,7 @@ class BizChefsRepository(
             }
             Result.success(rule)
         } catch (cancelled: CancellationException) {
-
             throw cancelled
-
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -1530,9 +1498,7 @@ class BizChefsRepository(
             }
             Result.success(Unit)
         } catch (cancelled: CancellationException) {
-
             throw cancelled
-
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -1712,10 +1678,6 @@ class BizChefsRepository(
                         }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
-                    } catch (cancelled: CancellationException) {
-
-                        throw cancelled
-
                     } catch (e: Exception) {
                         lastError = e
                     }
@@ -1738,10 +1700,6 @@ class BizChefsRepository(
                 Result.success(finalLog)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (cancelled: CancellationException) {
-
-                throw cancelled
-
             } catch (e: Exception) {
                 Result.failure(e)
             }
@@ -1772,9 +1730,7 @@ class BizChefsRepository(
             }
             Result.success(Unit)
         } catch (cancelled: CancellationException) {
-
             throw cancelled
-
         } catch (e: Exception) {
             Result.failure(e)
         }
