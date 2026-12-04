@@ -38,6 +38,11 @@ class DaoOwnerScopeTest {
             db.businessTaskDao().upsert(task("task_a", "business_a", "agent_a"))
             db.businessTaskDao().upsert(task("task_b", "business_b", "agent_b"))
             db.businessTaskDao().upsert(task("task_personal_a", null, "agent_global_a"))
+            // Simulate an old inconsistent row; owner-scoped mutation must reject its mismatched agent.
+            db.businessTaskDao().upsert(task("task_mismatch", "business_a", "agent_b"))
+            assertEquals(0, db.businessTaskDao().updateStatus("task_mismatch", "DONE", "owner_a"))
+            assertEquals(0, db.businessTaskDao().deleteById("task_mismatch", "owner_a"))
+            assertNotNull(db.businessTaskDao().getById("task_mismatch"))
             assertEquals(0, db.businessTaskDao().updateStatus("task_a", "DONE", "owner_b"))
             assertEquals("PENDING", db.businessTaskDao().getById("task_a")!!.status)
             assertEquals(1, db.businessTaskDao().updateStatus("task_a", "DONE", "owner_a"))
