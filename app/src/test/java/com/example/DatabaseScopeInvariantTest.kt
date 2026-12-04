@@ -117,6 +117,16 @@ class DatabaseScopeInvariantTest {
             }
 
             db.automationDao().insertLog(log("log_first", "rule_a", "business_a", "global-idempotency-key"))
+            assertSqlConstraint {
+                db.openHelper.writableDatabase.execSQL("UPDATE automation_logs SET message = 'Tampered' WHERE id = 'log_first'")
+            }
+            assertSqlConstraint {
+                db.openHelper.writableDatabase.execSQL("DELETE FROM automation_logs WHERE id = 'log_first'")
+            }
+            assertSqlConstraint {
+                db.openHelper.writableDatabase.execSQL("DELETE FROM automation_rules WHERE id = 'rule_a'")
+            }
+            assertEquals(1, db.openHelper.writableDatabase.query("SELECT COUNT(*) FROM automation_logs WHERE id = 'log_first'").use { it.moveToFirst(); it.getInt(0) })
             db.automationDao().insertLog(log("log_update", "rule_b", "business_b", "unique-update-key"))
             assertSqlConstraint {
                 db.openHelper.writableDatabase.execSQL("UPDATE automation_logs SET businessId = 'business_a' WHERE id = 'log_update'")
