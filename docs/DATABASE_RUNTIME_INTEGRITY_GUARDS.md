@@ -20,7 +20,8 @@ Room's generated v3 schema uses single-column foreign keys. Those keys prove tha
 | `business_tasks` | A business-scoped assigned agent must belong to the same business as the task. An owner-level agent (`businessId = NULL`) may still be assigned to a task in any business owned by that owner, matching repository authorization semantics. |
 | `approval_requests` | A business-scoped agent must match the approval's business. Owner-level agents remain usable for business approvals. |
 | `assistant_messages` | A business-scoped agent must match the message's business. Owner-level agent conversations may carry the active business context. |
-| `financial_records` | The record currency must exactly match the parent business currency. |
+| `financial_records` | The record currency must exactly match the parent business currency. Ledger rows are append-only; updates and deletes are rejected. A business currency cannot be changed while existing ledger rows use another currency. |
+| `audit_events` | Audit rows are append-only; updates and deletes are rejected. |
 | `automation_logs` | A log's business must exactly match its automation rule's business, including NULL owner-level scope. |
 | `automation_logs.idempotencyKey` | New keys must be nonblank and globally unique across all automation rules, matching `findLogByIdempotencyKey` semantics. Updates cannot introduce duplicate keys. |
 
@@ -39,6 +40,7 @@ The migration system remains non-destructive. No destructive fallback, database 
 - Rejecting financial records whose currency does not match the business currency.
 - Rejecting automation logs whose business does not match their rule.
 - Enforcing global idempotency keys across different rules and rejecting blank keys.
+- Rejecting updates/deletes to financial and audit history, and rejecting a currency change that would invalidate existing ledger rows.
 - Installing guards on an already-existing database without deleting historical duplicate log rows.
 
 The test also runs SQLite `foreign_key_check` and `integrity_check`.
