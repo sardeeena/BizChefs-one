@@ -1436,7 +1436,8 @@ class BizChefsRepository(
         rule: AutomationRule,
         idempotencyKey: String = "idem_${rule.id}_${System.currentTimeMillis() / 5_000L}"
     ): Result<AutomationLog> {
-        val ruleMutex = automationMutexes.computeIfAbsent(rule.id) { Mutex() }
+        // Idempotency keys are global across rules; serialize equal keys to prevent cross-rule races.
+        val ruleMutex = automationMutexes.computeIfAbsent(idempotencyKey) { Mutex() }
         return ruleMutex.withLock {
             try {
                 val session = requireUnlockedSession()
