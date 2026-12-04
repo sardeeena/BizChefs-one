@@ -8,6 +8,7 @@ import com.example.data.local.*
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.fail
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -82,6 +83,52 @@ class DatabaseScopeInvariantTest {
             }
         } finally {
             db.close()
+        }
+    }
+
+    @Test
+    fun `opening an existing database installs guards without deleting historical duplicate logs`() = runTest {
+        val dbName = "scope_guard_legacy_duplicates.db"
+        val dbFile = context.getDatabasePath(dbName)
+        dbFile.parentFile?.mkdirs()
+        if (dbFile.exists()) dbFile.delete()
+
+        val legacyDb = Room.databaseBuilder(context, BizChefsDatabase::class.java, dbName)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            legacyDb.ownerWorkspaceDao().insertIfAbsent(OwnerWorkspaceEntity("owner_a", "Owner A", 1, 1))
+            legacyDb.businessDao().upsert(business("business_a", "owner_a"))
+            legacyDb.automationDao().upsertRule(rule("rule_a", "business_a"))
+            // Simulate historical rows written before the runtime idempotency guard existed.
+            legacyDb.automationDao().insertLog(log("legacy_log_1", "rule_a", "business_a", "legacy-duplicate-key"))
+            legacyDb.automationDao().insertLog(log("legacy_log_2", "rule_a", "business_a", "legacy-duplicate-key"))
+        } finally {
+            legacyDb.close()
+        }
+
+        val guardedDb = Room.databaseBuilder(context, BizChefsDatabase::class.java, dbName)
+            .addCallback(BizChefsDatabase.INTEGRITY_CALLBACK)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val sql = guardedDb.openHelper.writableDatabase
+            sql.query("SELECT COUNT(*) FROM automation_logs WHERE idempotencyKey = 'legacy-duplicate-key'").use {
+                assertTrue(it.moveToFirst())
+                assertEquals(2, it.getInt(0))
+            }
+            assertSqlConstraint {
+                guardedDb.automationDao().insertLog(
+                    log("new_duplicate", "rule_a", "business_a", "legacy-duplicate-key")
+                )
+            }
+            sql.query("SELECT COUNT(*) FROM automation_logs WHERE idempotencyKey = 'legacy-duplicate-key'").use {
+                assertTrue(it.moveToFirst())
+                assertEquals(2, it.getInt(0))
+            }
+        } finally {
+            guardedDb.close()
+            dbFile.delete()
         }
     }
 
