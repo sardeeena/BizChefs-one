@@ -43,6 +43,196 @@ abstract class BizChefsDatabase : RoomDatabase() {
     abstract fun legacyQuarantineDao(): LegacyQuarantineDao
 
     companion object {
+        /**
+         * Runtime invariants not expressible by Room's single-column foreign keys.
+         * Installed on create and every open so existing v3 databases receive the guards
+         * without destructive table rebuilds or a schema-version change.
+         */
+        val INTEGRITY_CALLBACK: Callback = object : Callback() {
+            override fun onCreate(db: SupportSQLiteDatabase) {
+                super.onCreate(db)
+                installIntegrityTriggers(db)
+            }
+
+            override fun onOpen(db: SupportSQLiteDatabase) {
+                super.onOpen(db)
+                db.execSQL("PRAGMA foreign_keys = ON")
+                installIntegrityTriggers(db)
+            }
+        }
+
+        private fun installIntegrityTriggers(db: SupportSQLiteDatabase) {
+            val triggers = listOf(
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_ai_agents_owner_business_insert
+                BEFORE INSERT ON ai_agents
+                FOR EACH ROW
+                WHEN NEW.businessId IS NOT NULL
+                 AND NOT EXISTS (
+                    SELECT 1 FROM businesses
+                    WHERE id = NEW.businessId AND ownerId = NEW.ownerId
+                 )
+                BEGIN
+                    SELECT RAISE(ABORT, 'AI agent business must belong to its owner');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_ai_agents_owner_business_update
+                BEFORE UPDATE OF ownerId, businessId ON ai_agents
+                FOR EACH ROW
+                WHEN NEW.businessId IS NOT NULL
+                 AND NOT EXISTS (
+                    SELECT 1 FROM businesses
+                    WHERE id = NEW.businessId AND ownerId = NEW.ownerId
+                 )
+                BEGIN
+                    SELECT RAISE(ABORT, 'AI agent business must belong to its owner');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_business_tasks_agent_scope_insert
+                BEFORE INSERT ON business_tasks
+                FOR EACH ROW
+                WHEN NEW.assignedAgentId IS NOT NULL
+                 AND EXISTS (
+                    SELECT 1 FROM ai_agents a
+                    WHERE a.id = NEW.assignedAgentId
+                      AND a.businessId IS NOT NULL
+                      AND a.businessId IS NOT NEW.businessId
+                 )
+                BEGIN
+                    SELECT RAISE(ABORT, 'Task and assigned agent business scopes do not match');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_business_tasks_agent_scope_update
+                BEFORE UPDATE OF businessId, assignedAgentId ON business_tasks
+                FOR EACH ROW
+                WHEN NEW.assignedAgentId IS NOT NULL
+                 AND EXISTS (
+                    SELECT 1 FROM ai_agents a
+                    WHERE a.id = NEW.assignedAgentId
+                      AND a.businessId IS NOT NULL
+                      AND a.businessId IS NOT NEW.businessId
+                 )
+                BEGIN
+                    SELECT RAISE(ABORT, 'Task and assigned agent business scopes do not match');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_approval_requests_agent_scope_insert
+                BEFORE INSERT ON approval_requests
+                FOR EACH ROW
+                WHEN EXISTS (
+                    SELECT 1 FROM ai_agents a
+                    WHERE a.id = NEW.agentId
+                      AND a.businessId IS NOT NULL
+                      AND a.businessId IS NOT NEW.businessId
+                 )
+                BEGIN
+                    SELECT RAISE(ABORT, 'Approval and agent business scopes do not match');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_approval_requests_agent_scope_update
+                BEFORE UPDATE OF businessId, agentId ON approval_requests
+                FOR EACH ROW
+                WHEN EXISTS (
+                    SELECT 1 FROM ai_agents a
+                    WHERE a.id = NEW.agentId
+                      AND a.businessId IS NOT NULL
+                      AND a.businessId IS NOT NEW.businessId
+                 )
+                BEGIN
+                    SELECT RAISE(ABORT, 'Approval and agent business scopes do not match');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_assistant_messages_agent_scope_insert
+                BEFORE INSERT ON assistant_messages
+                FOR EACH ROW
+                WHEN NEW.agentId IS NOT NULL
+                 AND EXISTS (
+                    SELECT 1 FROM ai_agents a
+                    WHERE a.id = NEW.agentId
+                      AND a.businessId IS NOT NULL
+                      AND a.businessId IS NOT NEW.businessId
+                 )
+                BEGIN
+                    SELECT RAISE(ABORT, 'Assistant message and agent business scopes do not match');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_assistant_messages_agent_scope_update
+                BEFORE UPDATE OF businessId, agentId ON assistant_messages
+                FOR EACH ROW
+                WHEN NEW.agentId IS NOT NULL
+                 AND EXISTS (
+                    SELECT 1 FROM ai_agents a
+                    WHERE a.id = NEW.agentId
+                      AND a.businessId IS NOT NULL
+                      AND a.businessId IS NOT NEW.businessId
+                 )
+                BEGIN
+                    SELECT RAISE(ABORT, 'Assistant message and agent business scopes do not match');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_automation_logs_rule_scope_insert
+                BEFORE INSERT ON automation_logs
+                FOR EACH ROW
+                WHEN EXISTS (
+                    SELECT 1 FROM automation_rules r
+                    WHERE r.id = NEW.ruleId
+                      AND r.businessId IS NOT NEW.businessId
+                 )
+                BEGIN
+                    SELECT RAISE(ABORT, 'Automation log business must match its rule');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_automation_logs_rule_scope_update
+                BEFORE UPDATE OF businessId, ruleId ON automation_logs
+                FOR EACH ROW
+                WHEN EXISTS (
+                    SELECT 1 FROM automation_rules r
+                    WHERE r.id = NEW.ruleId
+                      AND r.businessId IS NOT NEW.businessId
+                 )
+                BEGIN
+                    SELECT RAISE(ABORT, 'Automation log business must match its rule');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_automation_logs_idempotency_insert
+                BEFORE INSERT ON automation_logs
+                FOR EACH ROW
+                WHEN TRIM(NEW.idempotencyKey) = ''
+                  OR EXISTS (
+                    SELECT 1 FROM automation_logs
+                    WHERE idempotencyKey = NEW.idempotencyKey
+                  )
+                BEGIN
+                    SELECT RAISE(ABORT, 'Automation idempotency key must be nonblank and unique');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_automation_logs_idempotency_update
+                BEFORE UPDATE OF idempotencyKey ON automation_logs
+                FOR EACH ROW
+                WHEN TRIM(NEW.idempotencyKey) = ''
+                  OR EXISTS (
+                    SELECT 1 FROM automation_logs
+                    WHERE idempotencyKey = NEW.idempotencyKey AND id != OLD.id
+                  )
+                BEGIN
+                    SELECT RAISE(ABORT, 'Automation idempotency key must be nonblank and unique');
+                END
+                """.trimIndent()
+            )
+            triggers.forEach(db::execSQL)
+        }
+
         @Volatile
         private var INSTANCE: BizChefsDatabase? = null
 
@@ -880,12 +1070,7 @@ abstract class BizChefsDatabase : RoomDatabase() {
                     "bizchefs_one_vault.db"
                 )
                     .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
-                    .addCallback(object : Callback() {
-                        override fun onOpen(db: SupportSQLiteDatabase) {
-                            super.onOpen(db)
-                            db.execSQL("PRAGMA foreign_keys = ON")
-                        }
-                    })
+                    .addCallback(INTEGRITY_CALLBACK)
                     .build()
                     .also { INSTANCE = it }
             }
