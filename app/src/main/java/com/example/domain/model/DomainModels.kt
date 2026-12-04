@@ -256,7 +256,13 @@ data class ApprovalRequest(
 enum class LedgerEntryType {
     REVENUE,
     EXPENSE,
-    INVOICE
+    INVOICE,
+    /** Historical v1/v2 value retained for accurate reads; new writes must not use it. */
+    @Deprecated("Legacy persisted value; do not create new ledger entries with this type.")
+    LEGACY_INCOME,
+    /** Unknown historical database value; never silently reinterpret it as revenue. */
+    @Deprecated("Legacy persisted value; do not create new ledger entries with this type.")
+    LEGACY_UNRECOGNIZED
 }
 
 data class FinancialRecord(
