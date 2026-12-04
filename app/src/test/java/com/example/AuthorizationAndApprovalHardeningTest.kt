@@ -444,6 +444,47 @@ class AuthorizationAndApprovalHardeningTest {
         assertTrue(repository.declinePreparedAssistantAction(prepared2).isSuccess)
         val conv = repository.observeConversation(PlaceholderAiRepository.conversationKeyFor(agent)).first()
         assertTrue(conv.any { it.kind == AssistantResponseKind.ACTION_REJECTED })
+
+        // A legacy/orphan prepared action with no persisted agent must never be mutable.
+        val orphanPayload = "Unverified orphan action"
+        val orphanHash = AuthorizationGuard.sha256Hex("create_task:$orphanPayload")
+        val orphanId = "msg_orphan_prepared"
+        db.assistantMessageDao().insert(
+            com.example.data.local.AssistantMessageEntity(
+                id = orphanId,
+                conversationKey = "personal_missing_agent",
+                sender = MessageSender.AI.name,
+                agentId = null,
+                agentName = "Missing Agent",
+                businessId = null,
+                text = "Orphan prepared action",
+                kind = AssistantResponseKind.ACTION_PREPARED.name,
+                actionId = "act_orphan_prepared",
+                proposedToolName = "create_task",
+                proposedToolPayload = orphanPayload,
+                payloadHash = orphanHash,
+                approvalId = null,
+                actionResolved = false,
+                createdAt = System.currentTimeMillis()
+            )
+        )
+        val orphanAction = AssistantMessage(
+            id = orphanId,
+            conversationKey = "personal_missing_agent",
+            sender = MessageSender.AI,
+            agentId = null,
+            agentName = "Missing Agent",
+            businessId = null,
+            text = "Orphan prepared action",
+            kind = AssistantResponseKind.ACTION_PREPARED,
+            actionId = "act_orphan_prepared",
+            proposedToolName = "create_task",
+            proposedToolPayload = orphanPayload,
+            payloadHash = orphanHash,
+            createdAt = System.currentTimeMillis()
+        )
+        assertTrue(repository.declinePreparedAssistantAction(orphanAction).isFailure)
+        assertFalse(db.assistantMessageDao().getById(orphanId)!!.actionResolved)
     }
 
 
