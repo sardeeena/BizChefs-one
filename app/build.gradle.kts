@@ -75,6 +75,12 @@ ksp {
   arg("room.schemaLocation", "$projectDir/schemas")
 }
 
+// Robolectric SDK artifacts are large; use Maven Central’s canonical endpoint instead of
+// repo1.maven.org, which rate-limited the CI runners (HTTP 429) during clean test runs.
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+  systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+}
+
 // Configure the Secrets Gradle Plugin to use .env and .env.example files
 // to match the convention used in Web projects.
 secrets {
