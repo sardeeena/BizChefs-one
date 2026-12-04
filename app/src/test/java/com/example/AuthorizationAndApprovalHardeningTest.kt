@@ -499,10 +499,10 @@ class AuthorizationAndApprovalHardeningTest {
         ).getOrThrow()
         val queuedLog = repository.executeAutomationNow(gatedRule, idempotencyKey = "idem_queued_1").getOrThrow()
         assertEquals(AutomationOutcome.QUEUED, queuedLog.outcome)
-        assertEquals(1, repository.tasksFlow.first().size) // Not executed yet!
+        assertEquals(2, repository.tasksFlow.first().size) // Existing two tasks remain; queued automation has not executed.
         val queuedApproval = repository.approvalsFlow.first().first { it.actionType == "AUTOMATION_CREATE_TASK" }
         repository.resolveApproval(queuedApproval.id, approved = true).getOrThrow()
-        assertEquals(2, repository.tasksFlow.first().size)
+        assertEquals(3, repository.tasksFlow.first().size)
 
         // Disabled rule logs SKIPPED
         repository.toggleAutomationRule(autoTaskRule.id, false).getOrThrow()
