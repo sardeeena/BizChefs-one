@@ -612,6 +612,58 @@ class DatabaseMigrationAndIntegrityTest {
     }
 
     @Test
+    fun `fresh Room database enables foreign keys and preserves atomic rollback by default`() {
+        val dbName = "runtime_default_integrity.db"
+        val dbFile = context.getDatabasePath(dbName)
+        dbFile.delete()
+        val db = Room.databaseBuilder(context, BizChefsDatabase::class.java, dbName)
+            .allowMainThreadQueries()
+            .build()
+
+        try {
+            val sdb = db.openHelper.writableDatabase
+
+            // Do not add a test-only callback: verify Room's actual production defaults.
+            sdb.query("PRAGMA foreign_keys").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(1, cursor.getInt(0))
+            }
+
+            sdb.execSQL("INSERT INTO owner_workspaces VALUES ('owner_runtime', 'Owner', 1, 1)")
+            sdb.execSQL("INSERT INTO businesses VALUES ('biz_runtime', 'owner_runtime', 'Runtime Co', 'Tech', 'EGP', '', 1, 1)")
+
+            assertThrowsFkConstraint {
+                sdb.execSQL("INSERT INTO businesses VALUES ('biz_orphan', 'owner_missing', 'Orphan', 'Tech', 'EGP', '', 1, 2)")
+            }
+            assertEquals(1, countRows(sdb, "businesses"))
+
+            var transactionFailed = false
+            try {
+                db.runInTransaction {
+                    sdb.execSQL("INSERT INTO businesses VALUES ('biz_rollback', 'owner_runtime', 'Rollback', 'Tech', 'EGP', '', 1, 3)")
+                    throw IllegalStateException("simulated failure before transaction commit")
+                }
+            } catch (_: IllegalStateException) {
+                transactionFailed = true
+            }
+            assertTrue("The injected transaction failure must propagate", transactionFailed)
+            sdb.query("SELECT COUNT(*) FROM businesses WHERE id = 'biz_rollback'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(0, cursor.getInt(0))
+            }
+
+            sdb.query("PRAGMA foreign_key_check").use { assertEquals(0, it.count) }
+            sdb.query("PRAGMA integrity_check").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("ok", cursor.getString(0))
+            }
+        } finally {
+            db.close()
+            dbFile.delete()
+        }
+    }
+
+    @Test
     fun `audit scrubber redacts sensitive tokens and PIN patterns`() {
         val raw = "Unlock error pin=4821 token:secret_xyz_123 password=qwerty"
         val scrubbed = AuthorizationGuard.scrubForAudit(raw)
