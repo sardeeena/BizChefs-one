@@ -487,6 +487,7 @@ class AuthorizationAndApprovalHardeningTest {
         ).awaitAll().map { it.getOrThrow() }
         assertEquals(crossRuleRuns[0].id, crossRuleRuns[1].id)
         assertEquals(2, repository.tasksFlow.first().size)
+        assertEquals("Completed idempotency keys must release their in-memory mutex entries.", 0, repository.automationMutexEntryCountForTesting)
 
         // Approval-gated automation creates QUEUED log and waits for Owner approval before executing task
         val gatedRule = repository.createAutomationRule(
@@ -555,6 +556,7 @@ class AuthorizationAndApprovalHardeningTest {
             "Canceled automation must not leave a success or failure log.",
             repository.automationLogsFlow.first().any { it.idempotencyKey == "idem_cancel_test" }
         )
+        assertEquals("Canceled automation must release its in-memory mutex entry.", 0, repository.automationMutexEntryCountForTesting)
     }
 
     @Test
