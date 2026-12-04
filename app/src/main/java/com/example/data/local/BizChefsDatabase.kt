@@ -178,6 +178,50 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 END
                 """.trimIndent(),
                 """
+                CREATE TRIGGER IF NOT EXISTS trg_businesses_currency_update
+                BEFORE UPDATE OF currency ON businesses
+                FOR EACH ROW
+                WHEN EXISTS (
+                    SELECT 1 FROM financial_records f
+                    WHERE f.businessId = OLD.id AND f.currency IS NOT NEW.currency
+                )
+                BEGIN
+                    SELECT RAISE(ABORT, 'Business currency cannot change while ledger rows use another currency');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_financial_records_append_only_update
+                BEFORE UPDATE ON financial_records
+                FOR EACH ROW
+                BEGIN
+                    SELECT RAISE(ABORT, 'Financial records are append-only');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_financial_records_append_only_delete
+                BEFORE DELETE ON financial_records
+                FOR EACH ROW
+                BEGIN
+                    SELECT RAISE(ABORT, 'Financial records are append-only');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_audit_events_append_only_update
+                BEFORE UPDATE ON audit_events
+                FOR EACH ROW
+                BEGIN
+                    SELECT RAISE(ABORT, 'Audit events are append-only');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_audit_events_append_only_delete
+                BEFORE DELETE ON audit_events
+                FOR EACH ROW
+                BEGIN
+                    SELECT RAISE(ABORT, 'Audit events are append-only');
+                END
+                """.trimIndent(),
+                """
                 CREATE TRIGGER IF NOT EXISTS trg_financial_records_currency_insert
                 BEFORE INSERT ON financial_records
                 FOR EACH ROW
