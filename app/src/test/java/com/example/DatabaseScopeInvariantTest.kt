@@ -35,6 +35,12 @@ class DatabaseScopeInvariantTest {
             db.businessDao().upsert(business("business_b", "owner_a"))
             db.businessDao().upsert(business("business_foreign", "owner_b"))
 
+            // Ownership is immutable even when a business has no linked agents or child records.
+            assertSqlConstraint {
+                db.openHelper.writableDatabase.execSQL("UPDATE businesses SET ownerId = 'owner_a' WHERE id = 'business_foreign'")
+            }
+            assertEquals("owner_b", db.businessDao().getById("business_foreign")!!.ownerId)
+
             // Ledger currency must remain consistent with the business currency at the DB boundary.
             assertSqlConstraint {
                 db.financialRecordDao().insert(
