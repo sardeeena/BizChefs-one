@@ -88,6 +88,96 @@ class AuthorizationAndApprovalHardeningTest {
     }
 
     @Test
+    fun `audit actor identity cannot be spoofed across owners or businesses`() = runTest {
+        repository.initializeOwner("Owner A", "", "4821").getOrThrow()
+        val ownedBusiness = repository.createBusiness("Owner A Business", "Services", "EGP", "").getOrThrow()
+        val ownedAgent = repository.createAiAgent(
+            businessId = ownedBusiness.id,
+            name = "Owned Operator",
+            role = AgentRole.OPERATIONS_MANAGER,
+            responsibilities = "Operations",
+            permissions = setOf(AgentPermission.READ_TASKS),
+            requireApproval = false
+        ).getOrThrow()
+
+        // A caller cannot write an OWNER audit entry under another owner's identity.
+        assertTrue(
+            runCatching {
+                repository.logAudit(
+                    actorId = "owner_foreign",
+                    actorRole = UserRole.OWNER,
+                    businessId = null,
+                    action = "SPOOFED_OWNER_EVENT",
+                    outcome = "SUCCESS",
+                    details = "Must be rejected"
+                )
+            }.isFailure
+        )
+
+        val now = System.currentTimeMillis()
+        db.ownerWorkspaceDao().insertIfAbsent(OwnerWorkspaceEntity("owner_foreign", "Foreign Owner", now, now))
+        db.businessDao().upsert(
+            BusinessEntity("biz_foreign_audit", "owner_foreign", "Foreign Business", "Services", "EGP", "", true, now)
+        )
+        db.aiAgentDao().upsert(
+            com.example.data.local.AiAgentEntity(
+                id = "agent_foreign_audit",
+                ownerId = "owner_foreign",
+                businessId = "biz_foreign_audit",
+                name = "Foreign Operator",
+                role = AgentRole.OPERATIONS_MANAGER.name,
+                responsibilities = "Foreign",
+                permissionsCsv = AgentPermission.READ_TASKS.name,
+                requireOwnerApproval = false,
+                status = AgentStatus.ACTIVE.name,
+                lastActiveAt = null,
+                createdAt = now
+            )
+        )
+
+        // A foreign agent cannot attribute events to itself inside the current owner's audit.
+        assertTrue(
+            runCatching {
+                repository.logAudit(
+                    actorId = "agent_foreign_audit",
+                    actorRole = UserRole.OPERATOR,
+                    businessId = "biz_foreign_audit",
+                    action = "SPOOFED_OPERATOR_EVENT",
+                    outcome = "SUCCESS",
+                    details = "Must be rejected"
+                )
+            }.isFailure
+        )
+
+        // An owned agent cannot attach a success event to a different owner's business.
+        assertTrue(
+            runCatching {
+                repository.logAudit(
+                    actorId = ownedAgent.id,
+                    actorRole = UserRole.OPERATOR,
+                    businessId = "biz_foreign_audit",
+                    action = "CROSS_BUSINESS_AUDIT",
+                    outcome = "SUCCESS",
+                    details = "Must be rejected"
+                )
+            }.isFailure
+        )
+
+        // A legitimate owner event is still recorded.
+        repository.logAudit(
+            actorId = repository.sessionFlow.first().ownerId,
+            actorRole = UserRole.OWNER,
+            businessId = ownedBusiness.id,
+            action = "OWNER_AUDIT_TEST",
+            outcome = "SUCCESS",
+            details = "Authorized event"
+        )
+        assertTrue(repository.auditEventsFlow.first().any { it.action == "OWNER_AUDIT_TEST" })
+        assertFalse(repository.auditEventsFlow.first().any { it.action == "SPOOFED_OWNER_EVENT" })
+        assertFalse(repository.auditEventsFlow.first().any { it.action == "SPOOFED_OPERATOR_EVENT" })
+    }
+
+    @Test
     fun `locked session blocks reads and writes and cross-owner records stay isolated`() = runTest {
         repository.initializeOwner("Tariq", "", "4821").getOrThrow()
         val myBiz = repository.createBusiness("Tariq Ops", "Tech", "USD", "").getOrThrow()
