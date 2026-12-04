@@ -17,6 +17,7 @@ import com.example.data.local.VaultPreferences
 import com.example.data.repository.BizChefsRepository
 import com.example.domain.model.*
 import com.example.security.AuthorizationGuard
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -85,6 +86,60 @@ class AuthorizationAndApprovalHardeningTest {
         repository.approvalExecutionHookForTesting = null
         db.close()
         dsScope.cancel()
+    }
+
+    @Test
+    fun `audit actor identity cannot be spoofed across owners or businesses`() = runTest {
+        repository.initializeOwner("Owner A", "", "4821").getOrThrow()
+        val ownedBusiness = repository.createBusiness("Owner A Business", "Services", "EGP", "").getOrThrow()
+        val ownedAgent = repository.createAiAgent(
+            businessId = ownedBusiness.id,
+            name = "Owned Operator",
+            role = AgentRole.OPERATIONS_MANAGER,
+            responsibilities = "Operations",
+            permissions = setOf(AgentPermission.READ_TASKS),
+            requireApproval = false
+        ).getOrThrow()
+
+        assertTrue(
+            runCatching {
+                repository.logAudit("owner_foreign", UserRole.OWNER, null, "SPOOFED_OWNER_EVENT", "SUCCESS", "Must be rejected")
+            }.isFailure
+        )
+
+        val now = System.currentTimeMillis()
+        db.ownerWorkspaceDao().insertIfAbsent(OwnerWorkspaceEntity("owner_foreign", "Foreign Owner", now, now))
+        db.businessDao().upsert(
+            BusinessEntity("biz_foreign_audit", "owner_foreign", "Foreign Business", "Services", "EGP", "", true, now)
+        )
+        db.aiAgentDao().upsert(
+            AiAgentEntity(
+                id = "agent_foreign_audit", ownerId = "owner_foreign", businessId = "biz_foreign_audit",
+                name = "Foreign Operator", role = AgentRole.OPERATIONS_MANAGER.name,
+                responsibilities = "Foreign", permissionsCsv = AgentPermission.READ_TASKS.name,
+                requireOwnerApproval = false, status = AgentStatus.ACTIVE.name,
+                lastActiveAt = null, createdAt = now
+            )
+        )
+
+        assertTrue(
+            runCatching {
+                repository.logAudit("agent_foreign_audit", UserRole.OPERATOR, "biz_foreign_audit", "SPOOFED_OPERATOR_EVENT", "SUCCESS", "Must be rejected")
+            }.isFailure
+        )
+        assertTrue(
+            runCatching {
+                repository.logAudit(ownedAgent.id, UserRole.OPERATOR, "biz_foreign_audit", "CROSS_BUSINESS_AUDIT", "SUCCESS", "Must be rejected")
+            }.isFailure
+        )
+
+        repository.logAudit(
+            repository.sessionFlow.first().ownerId, UserRole.OWNER, ownedBusiness.id,
+            "OWNER_AUDIT_TEST", "SUCCESS", "Authorized event"
+        )
+        assertTrue(repository.auditEventsFlow.first().any { it.action == "OWNER_AUDIT_TEST" })
+        assertFalse(repository.auditEventsFlow.first().any { it.action == "SPOOFED_OWNER_EVENT" })
+        assertFalse(repository.auditEventsFlow.first().any { it.action == "SPOOFED_OPERATOR_EVENT" })
     }
 
     @Test
@@ -444,6 +499,162 @@ class AuthorizationAndApprovalHardeningTest {
         assertTrue(repository.declinePreparedAssistantAction(prepared2).isSuccess)
         val conv = repository.observeConversation(PlaceholderAiRepository.conversationKeyFor(agent)).first()
         assertTrue(conv.any { it.kind == AssistantResponseKind.ACTION_REJECTED })
+
+        // A legacy/orphan prepared action with no persisted agent must never be mutable.
+        val orphanPayload = "Unverified orphan action"
+        val orphanHash = AuthorizationGuard.sha256Hex("create_task:$orphanPayload")
+        val orphanId = "msg_orphan_prepared"
+        db.assistantMessageDao().insert(
+            com.example.data.local.AssistantMessageEntity(
+                id = orphanId,
+                conversationKey = "personal_missing_agent",
+                sender = MessageSender.AI.name,
+                agentId = null,
+                agentName = "Missing Agent",
+                businessId = null,
+                text = "Orphan prepared action",
+                kind = AssistantResponseKind.ACTION_PREPARED.name,
+                actionId = "act_orphan_prepared",
+                proposedToolName = "create_task",
+                proposedToolPayload = orphanPayload,
+                payloadHash = orphanHash,
+                approvalId = null,
+                actionResolved = false,
+                createdAt = System.currentTimeMillis()
+            )
+        )
+        val orphanAction = AssistantMessage(
+            id = orphanId,
+            conversationKey = "personal_missing_agent",
+            sender = MessageSender.AI,
+            agentId = null,
+            agentName = "Missing Agent",
+            businessId = null,
+            text = "Orphan prepared action",
+            kind = AssistantResponseKind.ACTION_PREPARED,
+            actionId = "act_orphan_prepared",
+            proposedToolName = "create_task",
+            proposedToolPayload = orphanPayload,
+            payloadHash = orphanHash,
+            createdAt = System.currentTimeMillis()
+        )
+        assertTrue(repository.declinePreparedAssistantAction(orphanAction).isFailure)
+        assertFalse(db.assistantMessageDao().getById(orphanId)!!.actionResolved)
+    }
+
+
+    @Test
+    fun `conversation clear validates persisted agent and business ownership before deleting`() = runTest {
+        repository.initializeOwner("Owner A", "", "4821").getOrThrow()
+        val ownedBusiness = repository.createBusiness("Owner A Operations", "Services", "USD", "").getOrThrow()
+        val ownedAgent = repository.createAiAgent(
+            businessId = ownedBusiness.id,
+            name = "Owner A Agent",
+            role = AgentRole.OPERATIONS_MANAGER,
+            responsibilities = "Owned",
+            permissions = setOf(AgentPermission.READ_TASKS),
+            requireApproval = false
+        ).getOrThrow()
+        val foreignBusinessId = "biz_foreign_001"
+        val foreignAgentId = "agent_foreign_001"
+        val now = System.currentTimeMillis()
+        db.ownerWorkspaceDao().insertIfAbsent(OwnerWorkspaceEntity("owner_foreign", "Owner B", now, now))
+        db.businessDao().upsert(
+            BusinessEntity(foreignBusinessId, "owner_foreign", "Owner B Business", "Services", "USD", "", true, now)
+        )
+        db.aiAgentDao().upsert(
+            AiAgentEntity(
+                id = foreignAgentId,
+                ownerId = "owner_foreign",
+                businessId = foreignBusinessId,
+                name = "Owner B Agent",
+                role = AgentRole.OPERATIONS_MANAGER.name,
+                responsibilities = "Foreign",
+                permissionsCsv = AgentPermission.READ_TASKS.name,
+                requireOwnerApproval = false,
+                status = AgentStatus.ACTIVE.name,
+                lastActiveAt = null,
+                createdAt = now
+            )
+        )
+        val foreignKey = "biz_${foreignBusinessId}_${foreignAgentId}"
+        val foreignMessage = com.example.data.local.AssistantMessageEntity(
+            id = "msg_foreign_001",
+            conversationKey = foreignKey,
+            sender = MessageSender.AI.name,
+            agentId = foreignAgentId,
+            agentName = "Owner B Agent",
+            businessId = foreignBusinessId,
+            text = "Private foreign conversation",
+            kind = AssistantResponseKind.ANSWER.name,
+            actionId = null,
+            proposedToolName = null,
+            proposedToolPayload = null,
+            payloadHash = null,
+            approvalId = null,
+            actionResolved = false,
+            createdAt = now
+        )
+        db.assistantMessageDao().insert(foreignMessage)
+
+        val denied = runCatching { repository.clearConversation(foreignKey) }
+        assertTrue("Foreign conversation deletion must be denied", denied.isFailure)
+        assertEquals(1, db.assistantMessageDao().getByConversation(foreignKey).size)
+        assertTrue(
+            "Saving a foreign agent message must be denied",
+            runCatching {
+                repository.saveAssistantMessage(
+                    AssistantMessage(
+                        id = "msg_foreign_injection",
+                        conversationKey = foreignKey,
+                        sender = MessageSender.AI,
+                        agentId = foreignAgentId,
+                        agentName = "Owner B Agent",
+                        businessId = foreignBusinessId,
+                        text = "Injected foreign message",
+                        kind = AssistantResponseKind.ANSWER,
+                        createdAt = now
+                    )
+                )
+            }.isFailure
+        )
+
+        val ownedKey = "biz_${ownedBusiness.id}_${ownedAgent.id}"
+        repository.saveAssistantMessage(
+            AssistantMessage(
+                id = "msg_owned_001",
+                conversationKey = ownedKey,
+                sender = MessageSender.AI,
+                agentId = ownedAgent.id,
+                agentName = ownedAgent.name,
+                businessId = ownedBusiness.id,
+                text = "Owned conversation",
+                kind = AssistantResponseKind.ANSWER,
+                createdAt = now
+            )
+        )
+        repository.clearConversation(ownedKey)
+        assertTrue(db.assistantMessageDao().getByConversation(ownedKey).isEmpty())
+
+        // Personal Operator conversations may reference an owned business while retaining
+        // the personal key; clearing must validate both relations without rejecting this case.
+        val personalAgent = repository.agentsFlow.first().first { it.businessId == null }
+        val personalKey = "personal_${personalAgent.id}"
+        repository.saveAssistantMessage(
+            AssistantMessage(
+                id = "msg_personal_owned_business",
+                conversationKey = personalKey,
+                sender = MessageSender.AI,
+                agentId = personalAgent.id,
+                agentName = personalAgent.name,
+                businessId = ownedBusiness.id,
+                text = "Personal operator business context",
+                kind = AssistantResponseKind.ANSWER,
+                createdAt = now + 1
+            )
+        )
+        repository.clearConversation(personalKey)
+        assertTrue(db.assistantMessageDao().getByConversation(personalKey).isEmpty())
     }
 
     @Test
@@ -471,6 +682,23 @@ class AuthorizationAndApprovalHardeningTest {
         assertEquals(concurrentRuns[0].id, concurrentRuns[1].id)
         assertEquals(1, repository.tasksFlow.first().size)
 
+        // The same global idempotency key used by different rules must still execute only once.
+        val secondRule = repository.createAutomationRule(
+            businessId = biz.id,
+            name = "Cross-rule Duplicate",
+            trigger = AutomationTrigger.MANUAL_DISPATCH,
+            conditionText = "Always",
+            action = AutomationAction.CREATE_TASK,
+            requireApproval = false
+        ).getOrThrow()
+        val crossRuleRuns = listOf(
+            async { repository.executeAutomationNow(autoTaskRule, idempotencyKey = "idem_cross_rule_1") },
+            async { repository.executeAutomationNow(secondRule, idempotencyKey = "idem_cross_rule_1") }
+        ).awaitAll().map { it.getOrThrow() }
+        assertEquals(crossRuleRuns[0].id, crossRuleRuns[1].id)
+        assertEquals(2, repository.tasksFlow.first().size)
+        assertEquals("Completed idempotency keys must release their in-memory mutex entries.", 0, repository.automationMutexEntryCountForTesting)
+
         // Approval-gated automation creates QUEUED log and waits for Owner approval before executing task
         val gatedRule = repository.createAutomationRule(
             businessId = biz.id,
@@ -482,10 +710,10 @@ class AuthorizationAndApprovalHardeningTest {
         ).getOrThrow()
         val queuedLog = repository.executeAutomationNow(gatedRule, idempotencyKey = "idem_queued_1").getOrThrow()
         assertEquals(AutomationOutcome.QUEUED, queuedLog.outcome)
-        assertEquals(1, repository.tasksFlow.first().size) // Not executed yet!
+        assertEquals(2, repository.tasksFlow.first().size) // Existing two tasks remain; queued automation has not executed.
         val queuedApproval = repository.approvalsFlow.first().first { it.actionType == "AUTOMATION_CREATE_TASK" }
         repository.resolveApproval(queuedApproval.id, approved = true).getOrThrow()
-        assertEquals(2, repository.tasksFlow.first().size)
+        assertEquals(3, repository.tasksFlow.first().size)
 
         // Disabled rule logs SKIPPED
         repository.toggleAutomationRule(autoTaskRule.id, false).getOrThrow()
@@ -505,6 +733,40 @@ class AuthorizationAndApprovalHardeningTest {
         val failLog = repository.executeAutomationNow(outreachRule, idempotencyKey = "idem_fail_1").getOrThrow()
         assertEquals(AutomationOutcome.FAILED, failLog.outcome)
         assertFalse(failLog.succeeded)
+    }
+
+    @Test
+    fun `automation execution propagates cancellation and rolls back local effects`() = runTest {
+        repository.initializeOwner("Tariq", "", "4821").getOrThrow()
+        val biz = repository.createBusiness("Cancellation Test", "Services", "USD", "").getOrThrow()
+        val rule = repository.createAutomationRule(
+            businessId = biz.id,
+            name = "Cancelable Task",
+            trigger = AutomationTrigger.MANUAL_DISPATCH,
+            conditionText = "Always",
+            action = AutomationAction.CREATE_TASK,
+            requireApproval = false
+        ).getOrThrow()
+
+        repository.automationExecutionHookForTesting = {
+            throw CancellationException("Simulated caller cancellation")
+        }
+        val cancellation = try {
+            repository.executeAutomationNow(rule, idempotencyKey = "idem_cancel_test")
+            null
+        } catch (e: CancellationException) {
+            e
+        } finally {
+            repository.automationExecutionHookForTesting = null
+        }
+
+        assertNotNull("Cancellation must propagate to the caller.", cancellation)
+        assertTrue("Canceled automation must not create a task.", repository.tasksFlow.first().isEmpty())
+        assertFalse(
+            "Canceled automation must not leave a success or failure log.",
+            repository.automationLogsFlow.first().any { it.idempotencyKey == "idem_cancel_test" }
+        )
+        assertEquals("Canceled automation must release its in-memory mutex entry.", 0, repository.automationMutexEntryCountForTesting)
     }
 
     @Test
