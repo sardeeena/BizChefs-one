@@ -189,7 +189,7 @@ fun MoreScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Cloud Sync & Gemini AI Logic", style = MaterialTheme.typography.bodyMedium, color = SilverText)
+                    Text("Cloud Sync & External AI", style = MaterialTheme.typography.bodyMedium, color = SilverText)
                     StatusPill(label = "LOCAL MODE", color = CobaltInfo, containerColor = CobaltContainer)
                 }
             }
@@ -201,10 +201,10 @@ fun MoreScreen(
                 Text(stringResource(R.string.more_architecture), style = MaterialTheme.typography.titleMedium, color = SoftIvory)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "• Persistence: Room SQLite v2 (FKs + RESTRICT ledger/audit history) + AndroidKeyStore AES-GCM sealed Vault (PBKDF2-HMAC-SHA256)\n" +
-                        "• AI Layer: Decoupled AiRepository (Placeholder engine active; ready for Firebase AI Logic Gemini tool calling)\n" +
-                        "• Isolation: Strict per-business scoping for tasks, ledgers, team members, and AI employees\n" +
-                        "• Voice & Scope: Android SpeechRecognizer & TextToSpeech (EN / AR). Local PIN secures device access only, not server identity.",
+                    text = "• Persistence: Room SQLite v3 (14 entities; non-destructive migrations) + AndroidKeyStore AES-GCM sealed owner vault\n" +
+                        "• AI Layer: Local placeholder engine; no cloud AI provider or remote execution is connected\n" +
+                        "• Data & Isolation: Local-first storage with owner/business authorization and append-only audit history\n" +
+                        "• Voice: Android SpeechRecognizer & TextToSpeech (EN / AR); no cloud sync or server identity is configured.",
                     style = MaterialTheme.typography.bodySmall,
                     color = SilverText
                 )
