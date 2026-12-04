@@ -34,6 +34,16 @@ class DatabaseScopeInvariantTest {
             db.businessDao().upsert(business("business_a", "owner_a"))
             db.businessDao().upsert(business("business_b", "owner_a"))
 
+            // Ledger currency must remain consistent with the business currency at the DB boundary.
+            assertSqlConstraint {
+                db.financialRecordDao().insert(
+                    FinancialRecordEntity("financial_wrong_currency", "business_a", "REVENUE", "Wrong currency", 100, "USD", "Test", 1)
+                )
+            }
+            db.financialRecordDao().insert(
+                FinancialRecordEntity("financial_valid", "business_a", "REVENUE", "Valid currency", 100, "EGP", "Test", 1)
+            )
+
             // The ordinary FK checks that both parents exist; this trigger additionally checks ownership.
             assertSqlConstraint {
                 db.aiAgentDao().upsert(agent("agent_foreign", "owner_b", "business_a"))
