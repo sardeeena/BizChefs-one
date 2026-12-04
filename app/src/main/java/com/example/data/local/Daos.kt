@@ -47,8 +47,14 @@ interface BusinessMemberDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun upsert(entity: BusinessMemberEntity)
 
-    @Query("DELETE FROM business_members WHERE id = :id AND businessId = :businessId")
-    suspend fun deleteById(id: String, businessId: String): Int
+    @Query(
+        """
+        DELETE FROM business_members
+        WHERE id = :id AND businessId = :businessId
+          AND EXISTS (SELECT 1 FROM businesses WHERE id = :businessId AND ownerId = :ownerId)
+        """
+    )
+    suspend fun deleteById(id: String, businessId: String, ownerId: String): Int
 }
 
 @Dao
@@ -68,8 +74,8 @@ interface AiAgentDao {
     @Query("UPDATE ai_agents SET status = :status WHERE id = :id AND ownerId = :ownerId")
     suspend fun updateStatus(id: String, ownerId: String, status: String): Int
 
-    @Query("UPDATE ai_agents SET lastActiveAt = :timestamp WHERE id = :id")
-    suspend fun updateLastActive(id: String, timestamp: Long)
+    @Query("UPDATE ai_agents SET lastActiveAt = :timestamp WHERE id = :id AND ownerId = :ownerId")
+    suspend fun updateLastActive(id: String, ownerId: String, timestamp: Long): Int
 
     @Query("DELETE FROM ai_agents WHERE id = :id AND ownerId = :ownerId")
     suspend fun deleteById(id: String, ownerId: String): Int
@@ -86,11 +92,39 @@ interface BusinessTaskDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun upsert(entity: BusinessTaskEntity)
 
-    @Query("UPDATE business_tasks SET status = :status WHERE id = :id")
-    suspend fun updateStatus(id: String, status: String): Int
+    @Query(
+        """
+        UPDATE business_tasks SET status = :status
+        WHERE id = :id AND (
+            businessId IN (SELECT id FROM businesses WHERE ownerId = :ownerId)
+            OR (
+                businessId IS NULL AND (
+                    assignedAgentId IS NULL OR assignedAgentId IN (
+                        SELECT id FROM ai_agents WHERE ownerId = :ownerId AND businessId IS NULL
+                    )
+                )
+            )
+        )
+        """
+    )
+    suspend fun updateStatus(id: String, status: String, ownerId: String): Int
 
-    @Query("DELETE FROM business_tasks WHERE id = :id")
-    suspend fun deleteById(id: String)
+    @Query(
+        """
+        DELETE FROM business_tasks
+        WHERE id = :id AND (
+            businessId IN (SELECT id FROM businesses WHERE ownerId = :ownerId)
+            OR (
+                businessId IS NULL AND (
+                    assignedAgentId IS NULL OR assignedAgentId IN (
+                        SELECT id FROM ai_agents WHERE ownerId = :ownerId AND businessId IS NULL
+                    )
+                )
+            )
+        )
+        """
+    )
+    suspend fun deleteById(id: String, ownerId: String): Int
 }
 
 @Dao
@@ -153,8 +187,15 @@ interface NotificationDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun upsert(entity: NotificationEntity)
 
-    @Query("UPDATE notifications SET isRead = 1 WHERE id = :id")
-    suspend fun markRead(id: String)
+    @Query(
+        """
+        UPDATE notifications SET isRead = 1
+        WHERE id = :id AND (
+            businessId IS NULL OR businessId IN (SELECT id FROM businesses WHERE ownerId = :ownerId)
+        )
+        """
+    )
+    suspend fun markRead(id: String, ownerId: String): Int
 }
 
 @Dao
@@ -187,17 +228,38 @@ interface AutomationDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun upsertRule(entity: AutomationRuleEntity)
 
-    @Query("UPDATE automation_rules SET enabled = :enabled WHERE id = :id")
-    suspend fun setEnabled(id: String, enabled: Boolean): Int
+    @Query(
+        """
+        UPDATE automation_rules SET enabled = :enabled
+        WHERE id = :id AND (
+            businessId IS NULL OR businessId IN (SELECT id FROM businesses WHERE ownerId = :ownerId)
+        )
+        """
+    )
+    suspend fun setEnabled(id: String, enabled: Boolean, ownerId: String): Int
 
-    @Query("UPDATE automation_rules SET lastRunAt = :lastRunAt WHERE id = :id")
-    suspend fun updateLastRun(id: String, lastRunAt: Long)
+    @Query(
+        """
+        UPDATE automation_rules SET lastRunAt = :lastRunAt
+        WHERE id = :id AND (
+            businessId IS NULL OR businessId IN (SELECT id FROM businesses WHERE ownerId = :ownerId)
+        )
+        """
+    )
+    suspend fun updateLastRun(id: String, lastRunAt: Long, ownerId: String): Int
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertLog(entity: AutomationLogEntity)
 
-    @Query("DELETE FROM automation_rules WHERE id = :id")
-    suspend fun deleteRule(id: String)
+    @Query(
+        """
+        DELETE FROM automation_rules
+        WHERE id = :id AND (
+            businessId IS NULL OR businessId IN (SELECT id FROM businesses WHERE ownerId = :ownerId)
+        )
+        """
+    )
+    suspend fun deleteRule(id: String, ownerId: String): Int
 }
 
 @Dao
