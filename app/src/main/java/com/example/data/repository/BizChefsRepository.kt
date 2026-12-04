@@ -1305,6 +1305,36 @@ class BizChefsRepository(
             val error: Exception? = db.withTransaction {
                 val dbMsg = db.assistantMessageDao().getById(message.id)
                     ?: return@withTransaction IllegalArgumentException("Prepared action not found.")
+                if (dbMsg.kind != AssistantResponseKind.ACTION_PREPARED.name ||
+                    dbMsg.actionId.isNullOrBlank() ||
+                    dbMsg.payloadHash.isNullOrBlank() ||
+                    dbMsg.proposedToolName.isNullOrBlank()
+                ) {
+                    return@withTransaction SecurityException("Only a verified prepared action can be declined.")
+                }
+                if (message.conversationKey != dbMsg.conversationKey || message.agentId != dbMsg.agentId) {
+                    return@withTransaction SecurityException("Prepared action identity mismatch.")
+                }
+
+                val agentId = dbMsg.agentId
+                    ?: return@withTransaction SecurityException("Prepared action has no verifiable agent.")
+                val agent = db.aiAgentDao().getById(agentId)
+                    ?: return@withTransaction SecurityException("Prepared action agent no longer exists.")
+                if (agent.ownerId != session.ownerId) {
+                    return@withTransaction SecurityException("Cross-tenant prepared action access denied.")
+                }
+                if (agent.businessId != null && agent.businessId != dbMsg.businessId) {
+                    return@withTransaction SecurityException("Prepared action business scope does not match its agent.")
+                }
+
+                val expectedConversationKey = if (agent.businessId == null) {
+                    "personal_${agent.id}"
+                } else {
+                    "biz_${agent.businessId}_${agent.id}"
+                }
+                if (dbMsg.conversationKey != expectedConversationKey) {
+                    return@withTransaction SecurityException("Prepared action conversation scope is invalid.")
+                }
                 if (dbMsg.businessId != null) {
                     AuthorizationGuard.requireBusinessOwnedAndActive(
                         session = session,
@@ -1312,12 +1342,14 @@ class BizChefsRepository(
                         allowInactive = true
                     )
                 }
-                if (dbMsg.agentId != null) {
-                    val ag = db.aiAgentDao().getById(dbMsg.agentId)
-                    if (ag != null && ag.ownerId != session.ownerId) {
-                        return@withTransaction SecurityException("Cross-tenant prepared action access denied.")
-                    }
+
+                val expectedHash = AuthorizationGuard.sha256Hex(
+                    "${dbMsg.proposedToolName}:${dbMsg.proposedToolPayload.orEmpty()}"
+                )
+                if (dbMsg.payloadHash != expectedHash) {
+                    return@withTransaction SecurityException("Prepared action payload integrity check failed.")
                 }
+
                 val claimed = db.assistantMessageDao().markActionResolvedIfUnresolved(dbMsg.id)
                 if (claimed != 1) {
                     return@withTransaction IllegalStateException("Prepared action already resolved.")
@@ -1342,7 +1374,7 @@ class BizChefsRepository(
                     businessId = dbMsg.businessId,
                     action = "ASSISTANT_ACTION_REJECTED",
                     outcome = "SUCCESS",
-                    details = "Owner declined prepared tool '${dbMsg.proposedToolName ?: "unknown"}'"
+                    details = "Owner declined prepared tool '${dbMsg.proposedToolName}'"
                 )
                 null
             }
