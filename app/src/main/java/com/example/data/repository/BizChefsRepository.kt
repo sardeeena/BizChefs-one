@@ -5,6 +5,7 @@ import com.example.data.comms.AndroidCommunicationRegistry
 import com.example.data.local.*
 import com.example.domain.model.*
 import com.example.security.AuthorizationGuard
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -17,6 +18,8 @@ import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
+private class AutomationMutexEntry(val mutex: Mutex, var users: Int = 0)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class BizChefsRepository(
     private val db: BizChefsDatabase,
@@ -24,7 +27,46 @@ class BizChefsRepository(
     private val uiPreferences: UiPreferences,
     private val commsRegistry: AndroidCommunicationRegistry
 ) {
-    private val automationMutexes = ConcurrentHashMap<String, Mutex>()
+    private val automationMutexes = ConcurrentHashMap<String, AutomationMutexEntry>()
+
+    /**
+     * Retains a per-idempotency-key mutex only while callers are waiting or executing.
+     * Reference counting under the map monitor prevents removing a lock while another
+     * caller has already acquired a reference to it.
+     */
+    private suspend fun <T> withAutomationIdempotencyLock(
+        idempotencyKey: String,
+        block: suspend () -> T
+    ): T {
+        val entry = synchronized(automationMutexes) {
+            val current = automationMutexes[idempotencyKey]
+            if (current != null) {
+                current.users++
+                current
+            } else {
+                AutomationMutexEntry(Mutex(), users = 1).also {
+                    automationMutexes[idempotencyKey] = it
+                }
+            }
+        }
+
+        try {
+            return entry.mutex.withLock { block() }
+        } finally {
+            synchronized(automationMutexes) {
+                entry.users--
+                if (entry.users == 0) {
+                    automationMutexes.remove(idempotencyKey, entry)
+                }
+            }
+        }
+    }
+
+    internal val automationMutexEntryCountForTesting: Int
+        get() = synchronized(automationMutexes) { automationMutexes.size }
+
+    @Volatile
+    internal var automationExecutionHookForTesting: (suspend () -> Unit)? = null
 
     @Volatile
     internal var approvalExecutionHookForTesting: ((ApprovalRequestEntity) -> Unit)? = null
@@ -208,6 +250,8 @@ class BizChefsRepository(
         }
         val cleanEmail = try {
             AuthorizationGuard.validateOptionalEmail(email)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             return Result.failure(e)
         }
@@ -450,6 +494,8 @@ class BizChefsRepository(
                 )
             }
             Result.success(business)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -477,6 +523,8 @@ class BizChefsRepository(
                 uiPreferences.setSelectedBusinessId(null)
             }
             Result.success(Unit)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -507,6 +555,8 @@ class BizChefsRepository(
             }
             db.businessDao().deleteById(businessId, session.ownerId)
             Result.success(Unit)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -550,6 +600,8 @@ class BizChefsRepository(
                 )
             }
             Result.success(Unit)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -603,6 +655,8 @@ class BizChefsRepository(
                 )
             }
             Result.success(agent)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -638,6 +692,8 @@ class BizChefsRepository(
                 )
             }
             Result.success(Unit)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -708,6 +764,8 @@ class BizChefsRepository(
                 )
             }
             Result.failure(e)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -736,7 +794,7 @@ class BizChefsRepository(
                 }
             }
             db.withTransaction {
-                val updated = db.businessTaskDao().updateStatus(taskId, status.name)
+                val updated = db.businessTaskDao().updateStatus(taskId, status.name, session.ownerId)
                 check(updated == 1) { "Task update failed." }
                 insertAuditInternal(
                     actorId = session.ownerId,
@@ -748,6 +806,8 @@ class BizChefsRepository(
                 )
             }
             Result.success(Unit)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -802,6 +862,8 @@ class BizChefsRepository(
                 )
             }
             Result.success(record)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -904,6 +966,8 @@ class BizChefsRepository(
                             session = session,
                             business = db.businessDao().getById(req.businessId)
                         )
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
                     } catch (e: Exception) {
                         insertAuditInternal(
                             actorId = session.ownerId,
@@ -1004,6 +1068,8 @@ class BizChefsRepository(
                         targetBusinessId = req.businessId,
                         requiredPermission = requiredPerm
                     )
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (e: Exception) {
                     insertAuditInternal(
                         actorId = session.ownerId,
@@ -1056,9 +1122,11 @@ class BizChefsRepository(
                 null
             }
             if (outcomeError != null) Result.failure(outcomeError) else Result.success(Unit)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             if (loadedOwnerId.isNotBlank()) {
-                runCatching {
+                try {
                     logAudit(
                         actorId = loadedOwnerId,
                         actorRole = UserRole.OWNER,
@@ -1067,6 +1135,10 @@ class BizChefsRepository(
                         outcome = "FAILED",
                         details = "Approval $approvalId rolled back due to execution failure: ${e.message ?: "error"}"
                     )
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // Preserve the original operation failure if audit fallback itself fails.
                 }
             }
             Result.failure(e)
@@ -1268,8 +1340,10 @@ class BizChefsRepository(
                 actionId = dbMsg.actionId,
                 createdAt = now
             )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
-            runCatching {
+            try {
                 val ownerId = vault.sessionFlow.first().ownerId
                 if (ownerId.isNotBlank()) {
                     logAudit(
@@ -1281,6 +1355,10 @@ class BizChefsRepository(
                         details = e.message ?: "Prepared tool execution rejected"
                     )
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Preserve the prepared-action failure if audit fallback itself fails.
             }
             AssistantMessage(
                 id = "msg_${UUID.randomUUID().toString().take(8)}",
@@ -1345,6 +1423,8 @@ class BizChefsRepository(
                 null
             }
             if (error != null) Result.failure(error) else Result.success(Unit)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -1394,6 +1474,8 @@ class BizChefsRepository(
                 )
             }
             Result.success(rule)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -1412,7 +1494,8 @@ class BizChefsRepository(
                 )
             }
             db.withTransaction {
-                db.automationDao().setEnabled(ruleId, enabled)
+                val updated = db.automationDao().setEnabled(ruleId, enabled, session.ownerId)
+                check(updated == 1) { "Automation rule update failed." }
                 insertAuditInternal(
                     actorId = session.ownerId,
                     actorRole = UserRole.OWNER,
@@ -1423,6 +1506,8 @@ class BizChefsRepository(
                 )
             }
             Result.success(Unit)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -1432,12 +1517,13 @@ class BizChefsRepository(
         rule: AutomationRule,
         idempotencyKey: String = "idem_${rule.id}_${System.currentTimeMillis() / 5_000L}"
     ): Result<AutomationLog> {
-        val ruleMutex = automationMutexes.computeIfAbsent(rule.id) { Mutex() }
-        return ruleMutex.withLock {
+        // Idempotency keys are global across rules; serialize equal keys without retaining
+        // an unbounded mutex entry for every key ever seen.
+        return withAutomationIdempotencyLock(idempotencyKey) {
             try {
                 val session = requireUnlockedSession()
                 val dbRule = db.automationDao().getRuleById(rule.id)?.toDomain()
-                    ?: return@withLock Result.failure(IllegalArgumentException("Automation rule not found."))
+                    ?: return@withAutomationIdempotencyLock Result.failure(IllegalArgumentException("Automation rule not found."))
 
                 if (dbRule.businessId != null) {
                     AuthorizationGuard.requireBusinessOwnedAndActive(
@@ -1449,7 +1535,7 @@ class BizChefsRepository(
                 // Idempotency guard against duplicate trigger dispatch
                 val duplicate = db.automationDao().findLogByIdempotencyKey(idempotencyKey)
                 if (duplicate != null) {
-                    return@withLock Result.success(duplicate.toDomain())
+                    return@withAutomationIdempotencyLock Result.success(duplicate.toDomain())
                 }
 
                 val now = System.currentTimeMillis()
@@ -1467,7 +1553,7 @@ class BizChefsRepository(
                         timestamp = now
                     )
                     db.automationDao().insertLog(skipped.toEntity())
-                    return@withLock Result.success(skipped)
+                    return@withAutomationIdempotencyLock Result.success(skipped)
                 }
 
                 if (dbRule.requireApproval) {
@@ -1477,7 +1563,7 @@ class BizChefsRepository(
                         ?: db.aiAgentDao().observeAgentsForOwner(session.ownerId).first()
                             .firstOrNull { it.businessId == null && it.status == AgentStatus.ACTIVE.name }
                             ?.toDomain()
-                        ?: return@withLock Result.failure(
+                        ?: return@withAutomationIdempotencyLock Result.failure(
                             IllegalStateException("No active AI agent available to queue automation approval.")
                         )
 
@@ -1502,10 +1588,10 @@ class BizChefsRepository(
                         timestamp = now
                     )
                     db.withTransaction {
-                        db.automationDao().updateLastRun(dbRule.id, now)
+                        check(db.automationDao().updateLastRun(dbRule.id, now, session.ownerId) == 1) { "Automation rule update failed." }
                         db.automationDao().insertLog(queued.toEntity())
                     }
-                    return@withLock Result.success(queued)
+                    return@withAutomationIdempotencyLock Result.success(queued)
                 }
 
                 // Unsupported external outreach fails honestly without fake success
@@ -1523,7 +1609,7 @@ class BizChefsRepository(
                         timestamp = now
                     )
                     db.automationDao().insertLog(failed.toEntity())
-                    return@withLock Result.success(failed)
+                    return@withAutomationIdempotencyLock Result.success(failed)
                 }
 
                 // Bounded atomic retry loop for local execution
@@ -1535,6 +1621,7 @@ class BizChefsRepository(
                     attempts++
                     try {
                         committedLog = db.withTransaction {
+                            automationExecutionHookForTesting?.invoke()
                             val resultMsg = when (dbRule.action) {
                                 AutomationAction.CREATE_TASK -> {
                                     db.businessTaskDao().upsert(
@@ -1582,7 +1669,7 @@ class BizChefsRepository(
                                 }
                                 AutomationAction.PREPARE_OUTREACH -> error("Unreachable")
                             }
-                            db.automationDao().updateLastRun(dbRule.id, now)
+                            check(db.automationDao().updateLastRun(dbRule.id, now, session.ownerId) == 1) { "Automation rule update failed." }
                             val executed = AutomationLog(
                                 id = "alog_${UUID.randomUUID().toString().take(8)}",
                                 ruleId = dbRule.id,
@@ -1598,8 +1685,10 @@ class BizChefsRepository(
                             db.automationDao().insertLog(executed.toEntity())
                             executed
                         }
-                    } catch (t: Throwable) {
-                        lastError = t
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (e: Exception) {
+                        lastError = e
                     }
                 }
 
@@ -1618,6 +1707,8 @@ class BizChefsRepository(
                     db.automationDao().insertLog(failedLog.toEntity())
                 }
                 Result.success(finalLog)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 Result.failure(e)
             }
@@ -1647,6 +1738,8 @@ class BizChefsRepository(
                 )
             }
             Result.success(Unit)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -1674,7 +1767,7 @@ class BizChefsRepository(
                 allowInactive = true
             )
         }
-        db.notificationDao().markRead(id)
+        db.notificationDao().markRead(id, session.ownerId)
     }
 
     suspend fun saveAssistantMessage(message: AssistantMessage) {
@@ -1729,7 +1822,7 @@ class BizChefsRepository(
         if (!session.isUnlocked) return
         val agent = db.aiAgentDao().getById(agentId) ?: return
         if (agent.ownerId == session.ownerId) {
-            db.aiAgentDao().updateLastActive(agentId, System.currentTimeMillis())
+            db.aiAgentDao().updateLastActive(agentId, session.ownerId, System.currentTimeMillis())
         }
     }
 
