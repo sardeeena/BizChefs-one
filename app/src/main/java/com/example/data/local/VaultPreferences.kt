@@ -174,7 +174,23 @@ class VaultPreferences(
 
                 val nowEpoch = clockEpochMs()
                 val nowElapsed = clockElapsedMs()
-                val currentLockout = readLockoutState(prefs)
+                var currentLockout = readLockoutState(prefs)
+                // elapsedRealtime() resets at device reboot. If the stored monotonic timestamp
+                // is now in the future, conservatively restart the full active penalty from this
+                // boot and persist the new baseline. This prevents a reboot plus wall-clock jump
+                // from bypassing the remaining lockout.
+                if (
+                    currentLockout.lockoutDurationMs > 0L &&
+                    currentLockout.lastFailedElapsedMs > 0L &&
+                    nowElapsed < currentLockout.lastFailedElapsedMs
+                ) {
+                    currentLockout = currentLockout.copy(
+                        lockoutUntilEpochMs = nowEpoch + currentLockout.lockoutDurationMs,
+                        lastFailedElapsedMs = nowElapsed
+                    )
+                    val rebasedLockout = cryptoBox.encrypt(currentLockout.toJson())
+                    dataStore.edit { it[Keys.LOCKOUT_SEALED] = rebasedLockout }
+                }
                 val activeRemaining = computeEffectiveLockoutRemainingMs(currentLockout, nowEpoch, nowElapsed)
                 if (activeRemaining > 0L) {
                     return@withLock UnlockOutcome.LockedOut(activeRemaining)
