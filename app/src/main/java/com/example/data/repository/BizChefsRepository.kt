@@ -231,10 +231,12 @@ class BizChefsRepository(
     ) { session, ownedIds, ownedAgents, messages ->
         if (!session.isUnlocked) emptyList()
         else {
-            val ownedAgentIds = ownedAgents.mapTo(HashSet()) { it.id }
-            messages.filter {
-                (it.businessId == null || it.businessId in ownedIds) &&
-                    (it.agentId == null || it.agentId in ownedAgentIds)
+            val ownedAgentsById = ownedAgents.associateBy { it.id }
+            messages.filter { message ->
+                val agent = message.agentId?.let(ownedAgentsById::get)
+                (message.businessId == null || message.businessId in ownedIds) &&
+                    agent != null &&
+                    (agent.businessId == null || agent.businessId == message.businessId)
             }.map { it.toDomain() }
         }
     }
@@ -1381,6 +1383,36 @@ class BizChefsRepository(
             val error: Exception? = db.withTransaction {
                 val dbMsg = db.assistantMessageDao().getById(message.id)
                     ?: return@withTransaction IllegalArgumentException("Prepared action not found.")
+                if (dbMsg.kind != AssistantResponseKind.ACTION_PREPARED.name ||
+                    dbMsg.actionId.isNullOrBlank() ||
+                    dbMsg.payloadHash.isNullOrBlank() ||
+                    dbMsg.proposedToolName.isNullOrBlank()
+                ) {
+                    return@withTransaction SecurityException("Only a verified prepared action can be declined.")
+                }
+                if (message.conversationKey != dbMsg.conversationKey || message.agentId != dbMsg.agentId) {
+                    return@withTransaction SecurityException("Prepared action identity mismatch.")
+                }
+
+                val agentId = dbMsg.agentId
+                    ?: return@withTransaction SecurityException("Prepared action has no verifiable agent.")
+                val agent = db.aiAgentDao().getById(agentId)
+                    ?: return@withTransaction SecurityException("Prepared action agent no longer exists.")
+                if (agent.ownerId != session.ownerId) {
+                    return@withTransaction SecurityException("Cross-tenant prepared action access denied.")
+                }
+                if (agent.businessId != null && agent.businessId != dbMsg.businessId) {
+                    return@withTransaction SecurityException("Prepared action business scope does not match its agent.")
+                }
+
+                val expectedConversationKey = if (agent.businessId == null) {
+                    "personal_${agent.id}"
+                } else {
+                    "biz_${agent.businessId}_${agent.id}"
+                }
+                if (dbMsg.conversationKey != expectedConversationKey) {
+                    return@withTransaction SecurityException("Prepared action conversation scope is invalid.")
+                }
                 if (dbMsg.businessId != null) {
                     AuthorizationGuard.requireBusinessOwnedAndActive(
                         session = session,
@@ -1388,12 +1420,14 @@ class BizChefsRepository(
                         allowInactive = true
                     )
                 }
-                if (dbMsg.agentId != null) {
-                    val ag = db.aiAgentDao().getById(dbMsg.agentId)
-                    if (ag != null && ag.ownerId != session.ownerId) {
-                        return@withTransaction SecurityException("Cross-tenant prepared action access denied.")
-                    }
+
+                val expectedHash = AuthorizationGuard.sha256Hex(
+                    "${dbMsg.proposedToolName}:${dbMsg.proposedToolPayload.orEmpty()}"
+                )
+                if (dbMsg.payloadHash != expectedHash) {
+                    return@withTransaction SecurityException("Prepared action payload integrity check failed.")
                 }
+
                 val claimed = db.assistantMessageDao().markActionResolvedIfUnresolved(dbMsg.id)
                 if (claimed != 1) {
                     return@withTransaction IllegalStateException("Prepared action already resolved.")
@@ -1418,7 +1452,7 @@ class BizChefsRepository(
                     businessId = dbMsg.businessId,
                     action = "ASSISTANT_ACTION_REJECTED",
                     outcome = "SUCCESS",
-                    details = "Owner declined prepared tool '${dbMsg.proposedToolName ?: "unknown"}'"
+                    details = "Owner declined prepared tool '${dbMsg.proposedToolName}'"
                 )
                 null
             }
@@ -1785,36 +1819,68 @@ class BizChefsRepository(
             if (ag.ownerId != session.ownerId) {
                 throw SecurityException("Cross-tenant assistant message write denied.")
             }
+            if (ag.businessId != null && ag.businessId != message.businessId) {
+                throw SecurityException("Assistant message does not match the agent's business scope.")
+            }
+            val expectedKey = if (ag.businessId == null) "personal_${ag.id}" else "biz_${ag.businessId}_${ag.id}"
+            if (message.conversationKey != expectedKey) {
+                throw SecurityException("Assistant message conversation key does not match its agent.")
+            }
+        } else {
+            throw SecurityException("Assistant messages must be associated with an authorized agent.")
         }
         db.assistantMessageDao().insert(message.toEntity())
     }
 
     suspend fun clearConversation(conversationKey: String) {
         val session = requireUnlockedSession()
-        if (conversationKey.startsWith("personal_")) {
-            val agentId = conversationKey.removePrefix("personal_")
-            val ag = db.aiAgentDao().getById(agentId)
-            if (ag != null && ag.ownerId != session.ownerId) {
-                throw SecurityException("Cross-tenant conversation clear denied.")
-            }
-        } else if (conversationKey.startsWith("biz_")) {
-            val parts = conversationKey.removePrefix("biz_").split("_", limit = 2)
-            if (parts.isNotEmpty() && parts[0].isNotBlank()) {
-                val biz = db.businessDao().getById(parts[0])
-                if (biz != null && biz.ownerId != session.ownerId) {
+        require(conversationKey.startsWith("personal_") || conversationKey.startsWith("biz_")) {
+            "Invalid conversation key."
+        }
+        db.withTransaction {
+            val messages = db.assistantMessageDao().getByConversation(conversationKey)
+            if (messages.isEmpty()) return@withTransaction
+
+            // Never parse IDs from the conversation key: generated business IDs themselves
+            // contain underscores. Derive authorization from the persisted message relations.
+            messages.forEach { message ->
+                val agentId = message.agentId
+                    ?: throw SecurityException("Conversation ownership cannot be verified.")
+                val agent = db.aiAgentDao().getById(agentId)
+                    ?: throw SecurityException("Conversation agent no longer exists.")
+                if (agent.ownerId != session.ownerId ||
+                    (agent.businessId != null && agent.businessId != message.businessId)
+                ) {
                     throw SecurityException("Cross-tenant conversation clear denied.")
                 }
+                // A personal operator may discuss an owned business while retaining its
+                // personal conversation key. A business-scoped agent must match exactly.
+                val expectedKey = if (agent.businessId == null) {
+                    "personal_${agent.id}"
+                } else {
+                    "biz_${agent.businessId}_${agent.id}"
+                }
+                if (message.conversationKey != expectedKey || message.conversationKey != conversationKey) {
+                    throw SecurityException("Conversation key does not match its authorized agent scope.")
+                }
+                if (message.businessId != null) {
+                    AuthorizationGuard.requireBusinessOwnedAndActive(
+                        session = session,
+                        business = db.businessDao().getById(message.businessId),
+                        allowInactive = true
+                    )
+                }
             }
+            db.assistantMessageDao().clearConversation(conversationKey)
+            insertAuditInternal(
+                actorId = session.ownerId,
+                actorRole = UserRole.OWNER,
+                businessId = messages.first().businessId,
+                action = "ASSISTANT_CONVERSATION_CLEARED",
+                outcome = "SUCCESS",
+                details = "Cleared verified conversation '$conversationKey'"
+            )
         }
-        db.assistantMessageDao().clearConversation(conversationKey)
-        logAudit(
-            actorId = session.ownerId,
-            actorRole = UserRole.OWNER,
-            businessId = null,
-            action = "ASSISTANT_CONVERSATION_CLEARED",
-            outcome = "SUCCESS",
-            details = "Cleared conversation '$conversationKey'"
-        )
     }
 
     suspend fun recordAgentUsage(agentId: String) {
