@@ -18,8 +18,8 @@ Room's generated v3 schema uses single-column foreign keys. Those keys prove tha
 |---|---|
 | `ai_agents` | A business-scoped agent's `businessId` must reference a business whose `ownerId` equals the agent's `ownerId`. Owner-level agents with `businessId = NULL` remain valid. |
 | `business_tasks` | A business-scoped assigned agent must belong to the same business as the task. An owner-level agent (`businessId = NULL`) may still be assigned to a task in any business owned by that owner, matching repository authorization semantics. |
-| `approval_requests` | A business-scoped agent must match the approval's business. Owner-level agents remain usable for business approvals. |
-| `assistant_messages` | A business-scoped agent must match the message's business. Owner-level agent conversations may carry the active business context. |
+| `approval_requests` | A business-scoped agent must match the approval's business. Owner-level agents remain usable for business approvals belonging to their owner. |
+| `assistant_messages` | A business-scoped agent must match the message's business. Owner-level agent conversations may carry the active business context only for a business belonging to that agent's owner. |
 | `financial_records` | The record currency must exactly match the parent business currency. Ledger rows are append-only; updates and deletes are rejected. A business currency cannot be changed while existing ledger rows use another currency. |
 | `audit_events` | Audit rows are append-only; updates and deletes are rejected. |
 | `automation_logs` | A log's business must exactly match its automation rule's business, including NULL owner-level scope. |
