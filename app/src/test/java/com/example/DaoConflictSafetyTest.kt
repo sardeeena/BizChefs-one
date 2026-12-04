@@ -51,7 +51,7 @@ class DaoConflictSafetyTest {
                 db.businessDao().upsert(business("business_b", "owner_b"))
             }
             assertEquals(
-                "business_a",
+                "owner_a",
                 db.openHelper.writableDatabase.query("SELECT ownerId FROM businesses WHERE id = 'business_b'").use {
                     it.moveToFirst()
                     it.getString(0)
