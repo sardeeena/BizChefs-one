@@ -32,7 +32,7 @@ class DatabaseScopeInvariantTest {
             db.ownerWorkspaceDao().insertIfAbsent(OwnerWorkspaceEntity("owner_a", "Owner A", 1, 1))
             db.ownerWorkspaceDao().insertIfAbsent(OwnerWorkspaceEntity("owner_b", "Owner B", 1, 1))
             db.businessDao().upsert(business("business_a", "owner_a"))
-            db.businessDao().upsert(business("business_b", "owner_b"))
+            db.businessDao().upsert(business("business_b", "owner_a"))
 
             // The ordinary FK checks that both parents exist; this trigger additionally checks ownership.
             assertSqlConstraint {
