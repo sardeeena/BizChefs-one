@@ -17,6 +17,7 @@ import com.example.data.local.VaultPreferences
 import com.example.data.repository.BizChefsRepository
 import com.example.domain.model.*
 import com.example.security.AuthorizationGuard
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -471,6 +472,23 @@ class AuthorizationAndApprovalHardeningTest {
         assertEquals(concurrentRuns[0].id, concurrentRuns[1].id)
         assertEquals(1, repository.tasksFlow.first().size)
 
+        // The same global idempotency key used by different rules must still execute only once.
+        val secondRule = repository.createAutomationRule(
+            businessId = biz.id,
+            name = "Cross-rule Duplicate",
+            trigger = AutomationTrigger.MANUAL_DISPATCH,
+            conditionText = "Always",
+            action = AutomationAction.CREATE_TASK,
+            requireApproval = false
+        ).getOrThrow()
+        val crossRuleRuns = listOf(
+            async { repository.executeAutomationNow(autoTaskRule, idempotencyKey = "idem_cross_rule_1") },
+            async { repository.executeAutomationNow(secondRule, idempotencyKey = "idem_cross_rule_1") }
+        ).awaitAll().map { it.getOrThrow() }
+        assertEquals(crossRuleRuns[0].id, crossRuleRuns[1].id)
+        assertEquals(2, repository.tasksFlow.first().size)
+        assertEquals("Completed idempotency keys must release their in-memory mutex entries.", 0, repository.automationMutexEntryCountForTesting)
+
         // Approval-gated automation creates QUEUED log and waits for Owner approval before executing task
         val gatedRule = repository.createAutomationRule(
             businessId = biz.id,
@@ -482,10 +500,10 @@ class AuthorizationAndApprovalHardeningTest {
         ).getOrThrow()
         val queuedLog = repository.executeAutomationNow(gatedRule, idempotencyKey = "idem_queued_1").getOrThrow()
         assertEquals(AutomationOutcome.QUEUED, queuedLog.outcome)
-        assertEquals(1, repository.tasksFlow.first().size) // Not executed yet!
+        assertEquals(2, repository.tasksFlow.first().size) // Existing two tasks remain; queued automation has not executed.
         val queuedApproval = repository.approvalsFlow.first().first { it.actionType == "AUTOMATION_CREATE_TASK" }
         repository.resolveApproval(queuedApproval.id, approved = true).getOrThrow()
-        assertEquals(2, repository.tasksFlow.first().size)
+        assertEquals(3, repository.tasksFlow.first().size)
 
         // Disabled rule logs SKIPPED
         repository.toggleAutomationRule(autoTaskRule.id, false).getOrThrow()
@@ -505,6 +523,40 @@ class AuthorizationAndApprovalHardeningTest {
         val failLog = repository.executeAutomationNow(outreachRule, idempotencyKey = "idem_fail_1").getOrThrow()
         assertEquals(AutomationOutcome.FAILED, failLog.outcome)
         assertFalse(failLog.succeeded)
+    }
+
+    @Test
+    fun `automation execution propagates cancellation and rolls back local effects`() = runTest {
+        repository.initializeOwner("Tariq", "", "4821").getOrThrow()
+        val biz = repository.createBusiness("Cancellation Test", "Services", "USD", "").getOrThrow()
+        val rule = repository.createAutomationRule(
+            businessId = biz.id,
+            name = "Cancelable Task",
+            trigger = AutomationTrigger.MANUAL_DISPATCH,
+            conditionText = "Always",
+            action = AutomationAction.CREATE_TASK,
+            requireApproval = false
+        ).getOrThrow()
+
+        repository.automationExecutionHookForTesting = {
+            throw CancellationException("Simulated caller cancellation")
+        }
+        val cancellation = try {
+            repository.executeAutomationNow(rule, idempotencyKey = "idem_cancel_test")
+            null
+        } catch (e: CancellationException) {
+            e
+        } finally {
+            repository.automationExecutionHookForTesting = null
+        }
+
+        assertNotNull("Cancellation must propagate to the caller.", cancellation)
+        assertTrue("Canceled automation must not create a task.", repository.tasksFlow.first().isEmpty())
+        assertFalse(
+            "Canceled automation must not leave a success or failure log.",
+            repository.automationLogsFlow.first().any { it.idempotencyKey == "idem_cancel_test" }
+        )
+        assertEquals("Canceled automation must release its in-memory mutex entry.", 0, repository.automationMutexEntryCountForTesting)
     }
 
     @Test
