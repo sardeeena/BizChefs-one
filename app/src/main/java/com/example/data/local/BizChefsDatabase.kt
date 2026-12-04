@@ -178,6 +178,30 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 END
                 """.trimIndent(),
                 """
+                CREATE TRIGGER IF NOT EXISTS trg_financial_records_currency_insert
+                BEFORE INSERT ON financial_records
+                FOR EACH ROW
+                WHEN NOT EXISTS (
+                    SELECT 1 FROM businesses b
+                    WHERE b.id = NEW.businessId AND b.currency = NEW.currency
+                )
+                BEGIN
+                    SELECT RAISE(ABORT, 'Financial record currency must match its business');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_financial_records_currency_update
+                BEFORE UPDATE OF businessId, currency ON financial_records
+                FOR EACH ROW
+                WHEN NOT EXISTS (
+                    SELECT 1 FROM businesses b
+                    WHERE b.id = NEW.businessId AND b.currency = NEW.currency
+                )
+                BEGIN
+                    SELECT RAISE(ABORT, 'Financial record currency must match its business');
+                END
+                """.trimIndent(),
+                """
                 CREATE TRIGGER IF NOT EXISTS trg_automation_logs_rule_scope_insert
                 BEFORE INSERT ON automation_logs
                 FOR EACH ROW
