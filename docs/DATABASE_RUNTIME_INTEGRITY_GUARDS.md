@@ -7,7 +7,7 @@ Room's generated v3 schema uses single-column foreign keys. Those keys prove tha
 ## Installation lifecycle
 
 - The callback installs guards on both fresh database creation and every database open.
-- Guard installation uses `CREATE TRIGGER IF NOT EXISTS`, so it is repeatable and safe for existing v3 databases.
+- Guard installation uses `CREATE TRIGGER IF NOT EXISTS`, so it is repeatable and safe for existing v3 databases. The previous conditional business-owner trigger is explicitly dropped before the new immutable-owner trigger is installed, so already-opened v3 databases receive the stronger rule on their next open.
 - Foreign-key enforcement remains enabled with `PRAGMA foreign_keys = ON` in `onOpen`, outside Room migration transactions.
 - No Room entity, column, index, identity hash, or schema version is changed by these triggers. The Room schema remains v3.
 - Do not remove the callback or bypass it in production database builders.
@@ -16,7 +16,7 @@ Room's generated v3 schema uses single-column foreign keys. Those keys prove tha
 
 | Table | Invariant |
 |---|---|
-| `ai_agents` | A business-scoped agent's `businessId` must reference a business whose `ownerId` equals the agent's `ownerId`. Owner-level agents with `businessId = NULL` remain valid. |
+| `businesses` | `ownerId` is immutable after creation. The app has no business-transfer workflow; blocking ownership changes prevents all attached business data from being silently transferred to another owner, including when no agent rows exist. |\n| `ai_agents` | A business-scoped agent's `businessId` must reference a business whose `ownerId` equals the agent's `ownerId`. Owner-level agents with `businessId = NULL` remain valid. |
 | `business_tasks` | A business-scoped assigned agent must belong to the same business as the task. An owner-level agent (`businessId = NULL`) may still be assigned to a task in any business owned by that same owner, but not another owner's business. |
 | `approval_requests` | A business-scoped agent must match the approval's business. Owner-level agents remain usable for business approvals belonging to their owner. |
 | `assistant_messages` | A business-scoped agent must match the message's business. Owner-level agent conversations may carry the active business context only for a business belonging to that agent's owner. |
