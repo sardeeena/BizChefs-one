@@ -90,13 +90,17 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 END
                 """.trimIndent(),
                 """
-                CREATE TRIGGER IF NOT EXISTS trg_businesses_owner_change_scope_guard
+                DROP TRIGGER IF EXISTS trg_businesses_owner_change_scope_guard
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_businesses_owner_immutable
                 BEFORE UPDATE OF ownerId ON businesses
                 FOR EACH ROW
                 WHEN NEW.ownerId IS NOT OLD.ownerId
                 BEGIN
                     SELECT RAISE(ABORT, 'Business ownership is immutable');
                 END
+
                 """.trimIndent(),
                 """
                 CREATE TRIGGER IF NOT EXISTS trg_business_tasks_agent_scope_insert
