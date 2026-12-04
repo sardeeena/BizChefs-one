@@ -326,6 +326,17 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 END
                 """.trimIndent(),
                 """
+                CREATE TRIGGER IF NOT EXISTS trg_automation_rules_preserve_logs_delete
+                BEFORE DELETE ON automation_rules
+                FOR EACH ROW
+                WHEN EXISTS (
+                    SELECT 1 FROM automation_logs WHERE ruleId = OLD.id
+                )
+                BEGIN
+                    SELECT RAISE(ABORT, 'Automation rules with execution history cannot be deleted');
+                END
+                """.trimIndent(),
+                """
                 CREATE TRIGGER IF NOT EXISTS trg_automation_logs_append_only_update
                 BEFORE UPDATE ON automation_logs
                 FOR EACH ROW
