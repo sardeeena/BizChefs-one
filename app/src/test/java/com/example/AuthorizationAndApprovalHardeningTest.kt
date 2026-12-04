@@ -17,6 +17,7 @@ import com.example.data.local.VaultPreferences
 import com.example.data.repository.BizChefsRepository
 import com.example.domain.model.*
 import com.example.security.AuthorizationGuard
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -505,6 +506,39 @@ class AuthorizationAndApprovalHardeningTest {
         val failLog = repository.executeAutomationNow(outreachRule, idempotencyKey = "idem_fail_1").getOrThrow()
         assertEquals(AutomationOutcome.FAILED, failLog.outcome)
         assertFalse(failLog.succeeded)
+    }
+
+    @Test
+    fun `automation execution propagates cancellation and rolls back local effects`() = runTest {
+        repository.initializeOwner("Tariq", "", "4821").getOrThrow()
+        val biz = repository.createBusiness("Cancellation Test", "Services", "USD", "").getOrThrow()
+        val rule = repository.createAutomationRule(
+            businessId = biz.id,
+            name = "Cancelable Task",
+            trigger = AutomationTrigger.MANUAL_DISPATCH,
+            conditionText = "Always",
+            action = AutomationAction.CREATE_TASK,
+            requireApproval = false
+        ).getOrThrow()
+
+        repository.automationExecutionHookForTesting = {
+            throw CancellationException("Simulated caller cancellation")
+        }
+        val cancellation = try {
+            repository.executeAutomationNow(rule, idempotencyKey = "idem_cancel_test")
+            null
+        } catch (e: CancellationException) {
+            e
+        } finally {
+            repository.automationExecutionHookForTesting = null
+        }
+
+        assertNotNull("Cancellation must propagate to the caller.", cancellation)
+        assertTrue("Canceled automation must not create a task.", repository.tasksFlow.first().isEmpty())
+        assertFalse(
+            "Canceled automation must not leave a success or failure log.",
+            repository.automationLogsFlow.first().any { it.idempotencyKey == "idem_cancel_test" }
+        )
     }
 
     @Test
