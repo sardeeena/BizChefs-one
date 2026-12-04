@@ -90,7 +90,8 @@ object AuthorizationGuard {
     fun normalizeAndValidateCurrency(rawCurrency: String): String {
         val normalized = rawCurrency.trim().uppercase()
         if (!SupportedCurrency.isValidCurrencyCode(normalized)) {
-            throw IllegalArgumentException("Currency must be a valid 3-letter ISO-4217 code (e.g. USD, EGP, AED).")
+            val supported = SupportedCurrency.entries.joinToString(", ") { it.code }
+            throw IllegalArgumentException("Unsupported currency. Choose one of: $supported.")
         }
         return normalized
     }
