@@ -450,7 +450,8 @@ fun CreateBusinessDialog(
 ) {
     var name by remember { mutableStateOf("") }
     var industry by remember { mutableStateOf("") }
-    var currency by remember { mutableStateOf("USD") }
+    var currency by remember { mutableStateOf(SupportedCurrency.USD) }
+    var currencyMenuExpanded by remember { mutableStateOf(false) }
     var desc by remember { mutableStateOf("") }
 
     AlertDialog(
@@ -460,12 +461,36 @@ fun CreateBusinessDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(stringResource(R.string.biz_name_hint)) }, singleLine = true)
                 OutlinedTextField(value = industry, onValueChange = { industry = it }, label = { Text(stringResource(R.string.biz_industry_hint)) }, singleLine = true)
-                OutlinedTextField(value = currency, onValueChange = { currency = it }, label = { Text(stringResource(R.string.biz_currency_hint)) }, singleLine = true)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(stringResource(R.string.biz_currency_hint), style = MaterialTheme.typography.labelMedium)
+                    Box {
+                        OutlinedButton(
+                            onClick = { currencyMenuExpanded = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("${currency.code} (${currency.symbol})")
+                        }
+                        DropdownMenu(
+                            expanded = currencyMenuExpanded,
+                            onDismissRequest = { currencyMenuExpanded = false }
+                        ) {
+                            SupportedCurrency.entries.forEach { option ->
+                                DropdownMenuItem(
+                                    text = { Text("${option.code} (${option.symbol})") },
+                                    onClick = {
+                                        currency = option
+                                        currencyMenuExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
                 OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text(stringResource(R.string.biz_desc_hint)) })
             }
         },
         confirmButton = {
-            Button(onClick = { if (name.isNotBlank()) onConfirm(name, industry, currency, desc) }) {
+            Button(onClick = { if (name.isNotBlank()) onConfirm(name, industry, currency.code, desc) }) {
                 Text(stringResource(R.string.common_save))
             }
         },
