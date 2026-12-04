@@ -16,7 +16,8 @@ Room's generated v3 schema uses single-column foreign keys. Those keys prove tha
 
 | Table | Invariant |
 |---|---|
-| `businesses` | `ownerId` is immutable after creation. The app has no business-transfer workflow; blocking ownership changes prevents all attached business data from being silently transferred to another owner, including when no agent rows exist. Currency values must be one of the explicitly supported codes (`USD`, `EGP`, `AED`, `SAR`, `EUR`, `GBP`, `KWD`, `JPY`), with validation on insert and currency change. |\n| `ai_agents` | A business-scoped agent's `businessId` must reference a business whose `ownerId` equals the agent's `ownerId`. Owner-level agents with `businessId = NULL` remain valid. |
+| `businesses` | `ownerId` is immutable after creation. The app has no business-transfer workflow; blocking ownership changes prevents all attached business data from being silently transferred to another owner, including when no agent rows exist. Currency values must be one of the explicitly supported codes (`USD`, `EGP`, `AED`, `SAR`, `EUR`, `GBP`, `KWD`, `JPY`), with validation on insert and currency change. |
+| `ai_agents` | A business-scoped agent's `businessId` must reference a business whose `ownerId` equals the agent's `ownerId`. Owner-level agents with `businessId = NULL` remain valid. |
 | `business_tasks` | A business-scoped assigned agent must belong to the same business as the task. An owner-level agent (`businessId = NULL`) may still be assigned to a task in any business owned by that same owner, but not another owner's business. |
 | `approval_requests` | A business-scoped agent must match the approval's business. Owner-level agents remain usable for business approvals belonging to their owner. |
 | `assistant_messages` | A business-scoped agent must match the message's business. Owner-level agent conversations may carry the active business context only for a business belonging to that agent's owner. |
