@@ -18,6 +18,8 @@ import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
+private class AutomationMutexEntry(val mutex: Mutex, var users: Int = 0)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class BizChefsRepository(
     private val db: BizChefsDatabase,
@@ -25,7 +27,43 @@ class BizChefsRepository(
     private val uiPreferences: UiPreferences,
     private val commsRegistry: AndroidCommunicationRegistry
 ) {
-    private val automationMutexes = ConcurrentHashMap<String, Mutex>()
+    private val automationMutexes = ConcurrentHashMap<String, AutomationMutexEntry>()
+
+    /**
+     * Retains a per-idempotency-key mutex only while callers are waiting or executing.
+     * Reference counting under the map monitor prevents removing a lock while another
+     * caller has already acquired a reference to it.
+     */
+    private suspend fun <T> withAutomationIdempotencyLock(
+        idempotencyKey: String,
+        block: suspend () -> T
+    ): T {
+        val entry = synchronized(automationMutexes) {
+            val current = automationMutexes[idempotencyKey]
+            if (current != null) {
+                current.users++
+                current
+            } else {
+                AutomationMutexEntry(Mutex(), users = 1).also {
+                    automationMutexes[idempotencyKey] = it
+                }
+            }
+        }
+
+        try {
+            return entry.mutex.withLock { block() }
+        } finally {
+            synchronized(automationMutexes) {
+                entry.users--
+                if (entry.users == 0) {
+                    automationMutexes.remove(idempotencyKey, entry)
+                }
+            }
+        }
+    }
+
+    internal val automationMutexEntryCountForTesting: Int
+        get() = synchronized(automationMutexes) { automationMutexes.size }
 
     @Volatile
     internal var automationExecutionHookForTesting: (suspend () -> Unit)? = null
@@ -1436,13 +1474,13 @@ class BizChefsRepository(
         rule: AutomationRule,
         idempotencyKey: String = "idem_${rule.id}_${System.currentTimeMillis() / 5_000L}"
     ): Result<AutomationLog> {
-        // Idempotency keys are global across rules; serialize equal keys to prevent cross-rule races.
-        val ruleMutex = automationMutexes.computeIfAbsent(idempotencyKey) { Mutex() }
-        return ruleMutex.withLock {
+        // Idempotency keys are global across rules; serialize equal keys without retaining
+        // an unbounded mutex entry for every key ever seen.
+        return withAutomationIdempotencyLock(idempotencyKey) {
             try {
                 val session = requireUnlockedSession()
                 val dbRule = db.automationDao().getRuleById(rule.id)?.toDomain()
-                    ?: return@withLock Result.failure(IllegalArgumentException("Automation rule not found."))
+                    ?: return@withAutomationIdempotencyLock Result.failure(IllegalArgumentException("Automation rule not found."))
 
                 if (dbRule.businessId != null) {
                     AuthorizationGuard.requireBusinessOwnedAndActive(
@@ -1454,7 +1492,7 @@ class BizChefsRepository(
                 // Idempotency guard against duplicate trigger dispatch
                 val duplicate = db.automationDao().findLogByIdempotencyKey(idempotencyKey)
                 if (duplicate != null) {
-                    return@withLock Result.success(duplicate.toDomain())
+                    return@withAutomationIdempotencyLock Result.success(duplicate.toDomain())
                 }
 
                 val now = System.currentTimeMillis()
@@ -1472,7 +1510,7 @@ class BizChefsRepository(
                         timestamp = now
                     )
                     db.automationDao().insertLog(skipped.toEntity())
-                    return@withLock Result.success(skipped)
+                    return@withAutomationIdempotencyLock Result.success(skipped)
                 }
 
                 if (dbRule.requireApproval) {
@@ -1482,7 +1520,7 @@ class BizChefsRepository(
                         ?: db.aiAgentDao().observeAgentsForOwner(session.ownerId).first()
                             .firstOrNull { it.businessId == null && it.status == AgentStatus.ACTIVE.name }
                             ?.toDomain()
-                        ?: return@withLock Result.failure(
+                        ?: return@withAutomationIdempotencyLock Result.failure(
                             IllegalStateException("No active AI agent available to queue automation approval.")
                         )
 
@@ -1510,7 +1548,7 @@ class BizChefsRepository(
                         db.automationDao().updateLastRun(dbRule.id, now)
                         db.automationDao().insertLog(queued.toEntity())
                     }
-                    return@withLock Result.success(queued)
+                    return@withAutomationIdempotencyLock Result.success(queued)
                 }
 
                 // Unsupported external outreach fails honestly without fake success
@@ -1528,7 +1566,7 @@ class BizChefsRepository(
                         timestamp = now
                     )
                     db.automationDao().insertLog(failed.toEntity())
-                    return@withLock Result.success(failed)
+                    return@withAutomationIdempotencyLock Result.success(failed)
                 }
 
                 // Bounded atomic retry loop for local execution
