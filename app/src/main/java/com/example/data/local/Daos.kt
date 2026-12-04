@@ -217,6 +217,9 @@ interface AssistantMessageDao {
     @Query("SELECT * FROM assistant_messages WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): AssistantMessageEntity?
 
+    @Query("SELECT * FROM assistant_messages WHERE conversationKey = :conversationKey ORDER BY createdAt ASC")
+    suspend fun getByConversation(conversationKey: String): List<AssistantMessageEntity>
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: AssistantMessageEntity)
 
