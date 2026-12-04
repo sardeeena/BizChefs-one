@@ -446,6 +446,83 @@ class AuthorizationAndApprovalHardeningTest {
         assertTrue(conv.any { it.kind == AssistantResponseKind.ACTION_REJECTED })
     }
 
+
+    @Test
+    fun `conversation clear validates persisted agent and business ownership before deleting`() = runTest {
+        repository.initializeOwner("Owner A", "", "4821").getOrThrow()
+        val ownedBusiness = repository.createBusiness("Owner A Operations", "Services", "USD", "").getOrThrow()
+        val ownedAgent = repository.createAiAgent(
+            businessId = ownedBusiness.id,
+            name = "Owner A Agent",
+            role = AgentRole.OPERATIONS_MANAGER,
+            responsibilities = "Owned",
+            permissions = setOf(AgentPermission.READ_TASKS),
+            requireApproval = false
+        ).getOrThrow()
+        val foreignBusinessId = "biz_foreign_001"
+        val foreignAgentId = "agent_foreign_001"
+        val now = System.currentTimeMillis()
+        db.ownerWorkspaceDao().insertIfAbsent(OwnerWorkspaceEntity("owner_foreign", "Owner B", now, now))
+        db.businessDao().upsert(
+            BusinessEntity(foreignBusinessId, "owner_foreign", "Owner B Business", "Services", "USD", "", true, now)
+        )
+        db.aiAgentDao().upsert(
+            AiAgentEntity(
+                id = foreignAgentId,
+                ownerId = "owner_foreign",
+                businessId = foreignBusinessId,
+                name = "Owner B Agent",
+                role = AgentRole.OPERATIONS_MANAGER.name,
+                responsibilities = "Foreign",
+                permissionsCsv = AgentPermission.READ_TASKS.name,
+                requireOwnerApproval = false,
+                status = AgentStatus.ACTIVE.name,
+                lastActiveAt = null,
+                createdAt = now
+            )
+        )
+        val foreignKey = "biz_${foreignBusinessId}_${foreignAgentId}"
+        val foreignMessage = com.example.data.local.AssistantMessageEntity(
+            id = "msg_foreign_001",
+            conversationKey = foreignKey,
+            sender = MessageSender.AI.name,
+            agentId = foreignAgentId,
+            agentName = "Owner B Agent",
+            businessId = foreignBusinessId,
+            text = "Private foreign conversation",
+            kind = AssistantResponseKind.ANSWER.name,
+            actionId = null,
+            proposedToolName = null,
+            proposedToolPayload = null,
+            payloadHash = null,
+            approvalId = null,
+            actionResolved = false,
+            createdAt = now
+        )
+        db.assistantMessageDao().insert(foreignMessage)
+
+        val denied = runCatching { repository.clearConversation(foreignKey) }
+        assertTrue("Foreign conversation deletion must be denied", denied.isFailure)
+        assertEquals(1, db.assistantMessageDao().getByConversation(foreignKey).size)
+
+        val ownedKey = "biz_${ownedBusiness.id}_${ownedAgent.id}"
+        repository.saveAssistantMessage(
+            AssistantMessage(
+                id = "msg_owned_001",
+                conversationKey = ownedKey,
+                sender = MessageSender.AI,
+                agentId = ownedAgent.id,
+                agentName = ownedAgent.name,
+                businessId = ownedBusiness.id,
+                text = "Owned conversation",
+                kind = AssistantResponseKind.ANSWER,
+                createdAt = now
+            )
+        )
+        repository.clearConversation(ownedKey)
+        assertTrue(db.assistantMessageDao().getByConversation(ownedKey).isEmpty())
+    }
+
     @Test
     fun `automation engine enforces concurrency idempotency queueing disabled skips and honest failure`() = runTest {
         repository.initializeOwner("Tariq", "", "4821").getOrThrow()
