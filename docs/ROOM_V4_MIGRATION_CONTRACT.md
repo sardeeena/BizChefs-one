@@ -1,6 +1,6 @@
 # Room v4 ownership migration — implementation contract
 
-**Status:** implementation in progress on PR #27; Room v4 entities, the v3→v4 migration, channel table rebuild, owner-qualified DAO paths, repository owner propagation, and SQLite owner guards are present in the feature branch. This is not merge-ready: complete DAO/repository audit, trigger and migration tests, generated v4 schema export, fresh-install SQL, and green full CI remain release gates.  
+**Status:** implementation in progress on PR #27; Room v4 entities, conservative v3→v4 migration, channel table rebuild, owner-qualified repository/DAO paths, owner-qualified automation idempotency, and SQLite ownership guards are present. Direct migration, rollback, cross-owner query, and parent-conflict tests have been added. This is not merge-ready: the current CI run must pass, KSP v4 schema must be committed, and the generated fresh-install SQL must be validated and retained.  
 **Baseline:** Room v3, 14 entities.  
 **Product constraint:** BizChefs One remains a single-active-owner local vault. This migration does not add multi-owner UI, cloud sync, or shared workspaces.
 
@@ -26,7 +26,7 @@ Add nullable `ownerId TEXT` to the following existing tables. Nullable is solely
 | `assistant_messages` | From agent and/or business only when every present relation resolves and both imply the same owner. Messages with neither reliable parent or conflicting parents remain NULL. |
 | `legacy_quarantine` | Keep NULL unless a separate, structured source-row relationship proves the owner. Never parse the free-form raw payload to guess ownership. |
 
-Add owner indexes for each table. Add SQLite insert/update guards so:
+Add owner indexes for each table. Automation logs also have a non-unique lookup index on (`ownerId`, `idempotencyKey`); runtime triggers reject new duplicate keys within the same owner while preserving historical duplicate log rows. The index must remain non-unique because a migration must never discard or reject existing duplicate history. Add SQLite insert/update guards so:
 - A non-null ownerId references an existing `owner_workspaces.ownerId`.
 - Business-bound rows have the same ownerId as the referenced business.
 - Agent-bound rows have the same ownerId as the referenced agent.
@@ -53,7 +53,7 @@ Rebuild `channel_configs` because v3's `channelName` primary key and REPLACE ups
 
 ## 4. Repository and DAO contract
 
-Every owner-owned flow filters by `ownerId = activeSession.ownerId`. Every insert sets ownerId from the unlocked session after verifying all supplied business/agent/rule relations. Every update/delete includes ownerId in its SQL predicate. Do not trust a caller-provided ownerId.
+Every owner-owned flow filters by `ownerId = activeSession.ownerId`. Approval reads/updates must join through an agent owned by the active owner and validate optional business scope; financial and member reads must join through an active-owner business. Every insert sets ownerId from the unlocked session after verifying all supplied business/agent/rule relations. Every update/delete includes ownerId in its SQL predicate or uses an owner-qualified parent join. Do not trust a caller-provided ownerId.
 
 In particular, replace the current v3 workarounds with owner-scoped access for:
 - personal tasks and notifications;
@@ -63,7 +63,7 @@ In particular, replace the current v3 workarounds with owner-scoped access for:
 - assistant conversations and prepared actions;
 - quarantine records only when a reliable ownerId exists.
 
-Keep ownerless historical rows hidden. Do not re-enable a feature merely because a row is present; it must have verified owner attribution.
+Keep ownerless historical rows hidden. New personal/unassigned tasks and owner-level notifications/automation are supported only when they are written with an explicit active ownerId. Do not re-enable access to legacy null-owner rows merely because a row is present; it must have verified owner attribution.
 
 ## 5. Required tests before merge
 
@@ -76,7 +76,7 @@ Keep ownerless historical rows hidden. Do not re-enable a feature merely because
 7. Cross-owner reads, updates, deletes, approval action reuse, automation idempotency reuse, conversation access/clear, and channel config CRUD are isolated.
 8. Reopen database repeatedly; triggers remain installed; ownerId immutability and append-only ledger/audit/log invariants remain effective.
 9. Simulate migration failure and verify transaction rollback leaves the original v3 database readable and unchanged.
-10. KSP-generated v4 JSON is committed from the actual build output. Generate `database/fresh_install_v4.sql` from that schema plus the exact runtime trigger definitions. Never hand-author the Room identity hash.
+10. KSP-generated v4 JSON is committed from the actual build output. `scripts/generate_fresh_install_v4.py` derives `database/fresh_install_v4.sql` from that schema plus the exact runtime trigger definitions and validates it against SQLite. Never hand-author the Room identity hash.
 
 ## 6. Release gate
 
