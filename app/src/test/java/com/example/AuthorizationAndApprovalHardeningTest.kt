@@ -293,6 +293,21 @@ class AuthorizationAndApprovalHardeningTest {
     }
 
     @Test
+    fun `unattributed channel configuration writes fail closed`() = runTest {
+        repository.initializeOwner("Owner A", "", "4821").getOrThrow()
+
+        val result = repository.saveChannelConfig(
+            channel = CommunicationChannel.entries.first(),
+            account = "owner-a-account",
+            connected = true
+        )
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull() is SecurityException)
+        assertTrue(db.channelConfigDao().observeConfigs().first().isEmpty())
+    }
+
+    @Test
     fun `concurrent duplicate repeated and rejected approvals never double-execute`() = runTest {
         repository.initializeOwner("Tariq", "", "4821").getOrThrow()
         val biz = repository.createBusiness("BizChefs", "Hospitality", "USD", "").getOrThrow()
