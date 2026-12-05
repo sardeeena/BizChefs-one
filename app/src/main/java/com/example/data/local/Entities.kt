@@ -485,7 +485,7 @@ fun BusinessTaskEntity.toDomain() = BusinessTask(
     dueAt = dueAt,
     createdAt = createdAt
 )
-fun BusinessTask.toEntity(ownerId: String) = BusinessTaskEntity(id, businessId, assignedAgentId, title, notes, status.name, priority.name, dueAt, createdAt, ownerId)
+fun BusinessTask.toEntity(ownerId: String?) = BusinessTaskEntity(id, businessId, assignedAgentId, title, notes, status.name, priority.name, dueAt, createdAt, ownerId)
 
 fun ApprovalRequestEntity.toDomain() = ApprovalRequest(
     id = id,
@@ -547,7 +547,7 @@ fun NotificationEntity.toDomain() = NotificationItem(
     isRead = isRead,
     createdAt = createdAt
 )
-fun NotificationItem.toEntity(ownerId: String) = NotificationEntity(id, businessId, title, body, severity.name, isRead, createdAt, ownerId)
+fun NotificationItem.toEntity(ownerId: String?) = NotificationEntity(id, businessId, title, body, severity.name, isRead, createdAt, ownerId)
 
 fun AuditEventEntity.toDomain() = AuditEvent(
     id = id,
@@ -559,7 +559,7 @@ fun AuditEventEntity.toDomain() = AuditEvent(
     details = details,
     timestamp = timestamp
 )
-fun AuditEvent.toEntity(ownerId: String) = AuditEventEntity(id, actorId, actorRole.name, businessId, action, outcome, details, timestamp, ownerId)
+fun AuditEvent.toEntity(ownerId: String?) = AuditEventEntity(id, actorId, actorRole.name, businessId, action, outcome, details, timestamp, ownerId)
 
 fun AutomationRuleEntity.toDomain() = AutomationRule(
     id = id,
@@ -574,7 +574,7 @@ fun AutomationRuleEntity.toDomain() = AutomationRule(
     lastRunAt = lastRunAt,
     createdAt = createdAt
 )
-fun AutomationRule.toEntity(ownerId: String) = AutomationRuleEntity(
+fun AutomationRule.toEntity(ownerId: String?) = AutomationRuleEntity(
     id = id,
     businessId = businessId,
     name = name,
@@ -602,7 +602,7 @@ fun AutomationLogEntity.toDomain() = AutomationLog(
     message = message,
     timestamp = timestamp
 )
-fun AutomationLog.toEntity(ownerId: String) = AutomationLogEntity(
+fun AutomationLog.toEntity(ownerId: String?) = AutomationLogEntity(
     id = id,
     ruleId = ruleId,
     ruleName = ruleName,
@@ -633,7 +633,7 @@ fun AssistantMessageEntity.toDomain() = AssistantMessage(
     actionResolved = actionResolved,
     createdAt = createdAt
 )
-fun AssistantMessage.toEntity(ownerId: String) = AssistantMessageEntity(
+fun AssistantMessage.toEntity(ownerId: String?) = AssistantMessageEntity(
     id = id,
     conversationKey = conversationKey,
     sender = sender.name,
