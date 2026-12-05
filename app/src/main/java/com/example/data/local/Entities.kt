@@ -336,9 +336,17 @@ data class AutomationLogEntity(
     val ownerId: String? = null
 )
 
-@Entity(tableName = "channel_configs")
+@Entity(
+    tableName = "channel_configs",
+    indices = [
+        Index(value = ["ownerId"]),
+        Index(value = ["ownerId", "channelName"], unique = true)
+    ]
+)
 data class ChannelConfigEntity(
-    @PrimaryKey val channelName: String,
+    @PrimaryKey val id: String,
+    val ownerId: String?,
+    val channelName: String,
     val configuredAccount: String,
     val connected: Boolean,
     val updatedAt: Long
