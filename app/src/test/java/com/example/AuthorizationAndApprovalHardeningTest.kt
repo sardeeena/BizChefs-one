@@ -212,7 +212,8 @@ class AuthorizationAndApprovalHardeningTest {
                 status = TaskStatus.PENDING.name,
                 priority = TaskPriority.HIGH.name,
                 dueAt = now + 60_000L,
-                createdAt = now
+                createdAt = now,
+                ownerId = "owner_foreign"
             )
         )
 
@@ -593,7 +594,8 @@ class AuthorizationAndApprovalHardeningTest {
                 payloadHash = orphanHash,
                 approvalId = null,
                 actionResolved = false,
-                createdAt = System.currentTimeMillis()
+                createdAt = System.currentTimeMillis(),
+                ownerId = repository.sessionFlow.first().ownerId
             )
         )
         val orphanAction = AssistantMessage(
@@ -612,7 +614,7 @@ class AuthorizationAndApprovalHardeningTest {
             createdAt = System.currentTimeMillis()
         )
         assertTrue(repository.declinePreparedAssistantAction(orphanAction).isFailure)
-        assertFalse(db.assistantMessageDao().getById(orphanId)!!.actionResolved)
+        assertFalse(db.assistantMessageDao().getByIdForOwner(orphanId, repository.sessionFlow.first().ownerId)!!.actionResolved)
     }
 
 
@@ -666,13 +668,14 @@ class AuthorizationAndApprovalHardeningTest {
             payloadHash = null,
             approvalId = null,
             actionResolved = false,
-            createdAt = now
+            createdAt = now,
+            ownerId = "owner_foreign"
         )
         db.assistantMessageDao().insert(foreignMessage)
 
         val denied = runCatching { repository.clearConversation(foreignKey) }
         assertTrue("Foreign conversation deletion must be denied", denied.isFailure)
-        assertEquals(1, db.assistantMessageDao().getByConversation(foreignKey).size)
+        assertEquals(1, db.assistantMessageDao().getByConversationForOwner(foreignKey, "owner_foreign").size)
         assertTrue(
             "Saving a foreign agent message must be denied",
             runCatching {
