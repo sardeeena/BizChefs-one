@@ -44,7 +44,7 @@ class DaoConflictSafetyTest {
             }
             assertEquals("business_a", db.aiAgentDao().getById("agent_a")!!.businessId)
             assertEquals("agent_a", db.businessTaskDao().getById("task_a")!!.assignedAgentId)
-            assertEquals("agent_a", db.assistantMessageDao().getById("message_a")!!.agentId)
+            assertEquals("agent_a", db.assistantMessageDao().getByIdForOwner("message_a", "owner_a")!!.agentId)
 
             // REPLACE would delete business_b and SET NULL the assistant message's businessId.
             assertConstraint {
@@ -57,7 +57,7 @@ class DaoConflictSafetyTest {
                     it.getString(0)
                 }
             )
-            assertEquals("business_b", db.assistantMessageDao().getById("message_b")!!.businessId)
+            assertEquals("business_b", db.assistantMessageDao().getByIdForOwner("message_b", "owner_a")!!.businessId)
 
             db.automationDao().upsertRule(rule("rule_a", "business_a"))
             db.automationDao().insertLog(log("log_a", "rule_a", "business_a", "rule-a-key"))
@@ -65,8 +65,8 @@ class DaoConflictSafetyTest {
             assertConstraint {
                 db.automationDao().upsertRule(rule("rule_a", "business_b"))
             }
-            assertEquals("business_a", db.automationDao().getRuleById("rule_a")!!.businessId)
-            assertNotNull(db.automationDao().findLogByIdempotencyKey("rule-a-key"))
+            assertEquals("business_a", db.automationDao().getRuleByIdForOwner("rule_a", "owner_a")!!.businessId)
+            assertNotNull(db.automationDao().findLogByIdempotencyKeyForOwner("rule-a-key", "owner_a"))
 
             // Create-only task and notification IDs must not silently overwrite existing records.
             assertConstraint {
@@ -75,9 +75,9 @@ class DaoConflictSafetyTest {
             assertEquals("task_a", db.businessTaskDao().getById("task_a")!!.id)
             assertEquals("task_a", db.businessTaskDao().getById("task_a")!!.title)
 
-            db.notificationDao().upsert(NotificationEntity("notification_a", "business_a", "Original", "Body", "INFO", false, 1))
+            db.notificationDao().upsert(NotificationEntity("notification_a", "business_a", "Original", "Body", "INFO", false, 1, "owner_a"))
             assertConstraint {
-                db.notificationDao().upsert(NotificationEntity("notification_a", "business_a", "Overwritten", "Body", "INFO", false, 2))
+                db.notificationDao().upsert(NotificationEntity("notification_a", "business_a", "Overwritten", "Body", "INFO", false, 2, "owner_a"))
             }
             assertEquals("Original", db.notificationDao().getById("notification_a")!!.title)
 
@@ -127,7 +127,8 @@ class DaoConflictSafetyTest {
         status = "PENDING",
         priority = "MEDIUM",
         dueAt = 10_000,
-        createdAt = 1
+        createdAt = 1,
+        ownerId = "owner_a"
     )
 
     private fun message(id: String, businessId: String?, agentId: String?) = AssistantMessageEntity(
@@ -145,7 +146,8 @@ class DaoConflictSafetyTest {
         payloadHash = null,
         approvalId = null,
         actionResolved = false,
-        createdAt = 1
+        createdAt = 1,
+        ownerId = "owner_a"
     )
 
     private fun rule(id: String, businessId: String?) = AutomationRuleEntity(
@@ -159,7 +161,8 @@ class DaoConflictSafetyTest {
         enabled = true,
         maxRetries = 0,
         lastRunAt = null,
-        createdAt = 1
+        createdAt = 1,
+        ownerId = "owner_a"
     )
 
     private fun log(id: String, ruleId: String, businessId: String?, key: String) = AutomationLogEntity(
@@ -172,7 +175,8 @@ class DaoConflictSafetyTest {
         attemptCount = 1,
         succeeded = true,
         message = "Test",
-        timestamp = 1
+        timestamp = 1,
+        ownerId = "owner_a"
     )
 
     private suspend fun assertConstraint(block: suspend () -> Unit) {
