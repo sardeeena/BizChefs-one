@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Context
+import android.database.sqlite.SQLiteConstraintException
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.*
@@ -8,6 +9,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -81,6 +83,15 @@ class DaoOwnerScopeTest {
             assertEquals(1, db.businessTaskDao().deleteById("task_b", "owner_b"))
         } finally {
             db.close()
+        }
+    }
+
+    private suspend fun assertConstraint(block: suspend () -> Unit) {
+        try {
+            block()
+            fail("Expected SQLite to reject a mismatched owner/parent relationship.")
+        } catch (_: SQLiteConstraintException) {
+            // Expected: the v4 ownership trigger rejected the write.
         }
     }
 
