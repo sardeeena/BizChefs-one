@@ -280,11 +280,14 @@ interface AutomationDao {
 
 @Dao
 interface ChannelConfigDao {
-    @Query("SELECT * FROM channel_configs")
-    fun observeConfigs(): Flow<List<ChannelConfigEntity>>
+    @Query("SELECT * FROM channel_configs WHERE ownerId = :ownerId ORDER BY channelName")
+    fun observeConfigsForOwner(ownerId: String): Flow<List<ChannelConfigEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsert(entity: ChannelConfigEntity)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(entity: ChannelConfigEntity)
+
+    @Query("UPDATE channel_configs SET configuredAccount = :account, connected = :connected, updatedAt = :updatedAt WHERE id = :id AND ownerId = :ownerId")
+    suspend fun updateForOwner(id: String, ownerId: String, account: String, connected: Boolean, updatedAt: Long): Int
 }
 
 @Dao
