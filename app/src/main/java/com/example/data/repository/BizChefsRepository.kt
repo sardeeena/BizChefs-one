@@ -1543,30 +1543,25 @@ class BizChefsRepository(
                 val dbRule = db.automationDao().getRuleByIdForOwner(rule.id, session.ownerId)?.toDomain()
                     ?: return@withAutomationIdempotencyLock Result.failure(IllegalArgumentException("Automation rule not found."))
 
-                // Room v3 cannot prove ownership of owner-level (null-business)
-                // automation rules. Keep them non-executable until v4 persists ownerId.
-                val targetBusinessId = dbRule.businessId
-                    ?: return@withAutomationIdempotencyLock Result.failure(
-                        SecurityException("Owner attribution is unavailable for this automation rule.")
-                    )
-                AuthorizationGuard.requireBusinessOwnedAndActive(
-                    session = session,
-                    business = db.businessDao().getById(targetBusinessId)
-                )
-
-                // Idempotency keys are global in v3. A duplicate can be reused only
-                // after proving that its original log belongs to this owner. Preserve
-                // the established same-owner cross-rule idempotency behavior.
-                val duplicate = db.automationDao().findLogByIdempotencyKeyForOwner(idempotencyKey, session.ownerId)
-                if (duplicate != null) {
-                    val duplicateBusinessId = duplicate.businessId
-                        ?: return@withAutomationIdempotencyLock Result.failure(
-                            SecurityException("Automation log has no verifiable owner scope.")
-                        )
+                // Persisted ownerId is the authoritative scope for both business-level
+                // and owner-level rules. Validate a business parent when one is present.
+                dbRule.businessId?.let { businessId ->
                     AuthorizationGuard.requireBusinessOwnedAndActive(
                         session = session,
-                        business = db.businessDao().getById(duplicateBusinessId)
+                        business = db.businessDao().getById(businessId)
                     )
+                }
+
+                // Owner-qualified idempotency lookup preserves same-owner cross-rule reuse
+                // while preventing a duplicate key from another owner being observed.
+                val duplicate = db.automationDao().findLogByIdempotencyKeyForOwner(idempotencyKey, session.ownerId)
+                if (duplicate != null) {
+                    duplicate.businessId?.let { businessId ->
+                        AuthorizationGuard.requireBusinessOwnedAndActive(
+                            session = session,
+                            business = db.businessDao().getById(businessId)
+                        )
+                    }
                     return@withAutomationIdempotencyLock Result.success(duplicate.toDomain())
                 }
 
