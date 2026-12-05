@@ -319,7 +319,7 @@ data class AutomationRuleEntity(
         Index(value = ["ownerId"]),
         Index(value = ["ruleId", "timestamp"]),
         Index(value = ["businessId"]),
-        Index(value = ["idempotencyKey"])
+        Index(value = ["ownerId", "idempotencyKey"], unique = true)
     ]
 )
 data class AutomationLogEntity(
