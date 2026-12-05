@@ -180,7 +180,7 @@ class DatabaseMigrationAndIntegrityTest {
             assertEquals("LEGACY_HISTORICAL_APPROVED", histLegacy.executionOutcome)
 
             // Migration expiration audit event exists alongside original v1 audit
-            val audits = migratedDb.auditEventDao().observeRecentEvents().first()
+            val audits = migratedDb.auditEventDao().observeRecentEventsForOwner("owner_abc").first()
             assertTrue(audits.any { it.action == "BUSINESS_CREATED" })
             assertTrue(audits.any { it.action == "LEGACY_PENDING_APPROVAL_EXPIRED" && it.businessId == "biz_1" })
 
