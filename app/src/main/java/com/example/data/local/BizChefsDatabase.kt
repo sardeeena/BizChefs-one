@@ -1533,6 +1533,42 @@ abstract class BizChefsDatabase : RoomDatabase() {
                        OR (a.businessId IS NOT NULL AND a.businessId != m.businessId)
                 """.trimIndent())
 
+                db.execSQL("""
+                    INSERT OR IGNORE INTO legacy_quarantine
+                        (id, sourceTable, sourceRowId, missingParentTable, missingParentId,
+                         resolution, reason, rawRowPayload, quarantinedAt, ownerId)
+                    SELECT 'v4_owner_conflict_personal_task_' || t.id, 'business_tasks', t.id,
+                           'owner_attribution', a.id, 'QUARANTINED',
+                           'Personal task references a business-scoped agent without its business',
+                           'id=' || t.id || ';businessId=<null>;assignedAgentId=' || a.id ||
+                           ';title=' || t.title || ';notes=' || t.notes || ';status=' || t.status ||
+                           ';priority=' || t.priority || ';dueAt=' || t.dueAt || ';createdAt=' || t.createdAt,
+                           t.createdAt, NULL
+                    FROM business_tasks t
+                    JOIN ai_agents a ON a.id = t.assignedAgentId
+                    WHERE t.businessId IS NULL AND a.businessId IS NOT NULL
+                """.trimIndent())
+                db.execSQL("""
+                    INSERT OR IGNORE INTO legacy_quarantine
+                        (id, sourceTable, sourceRowId, missingParentTable, missingParentId,
+                         resolution, reason, rawRowPayload, quarantinedAt, ownerId)
+                    SELECT 'v4_owner_conflict_personal_message_' || m.id, 'assistant_messages', m.id,
+                           'owner_attribution', a.id, 'QUARANTINED',
+                           'Personal assistant message references a business-scoped agent without its business',
+                           'id=' || m.id || ';conversationKey=' || m.conversationKey ||
+                           ';sender=' || m.sender || ';agentId=' || a.id ||
+                           ';agentName=' || m.agentName || ';businessId=<null>;text=' || m.text ||
+                           ';kind=' || m.kind || ';actionId=' || COALESCE(m.actionId, '<null>') ||
+                           ';proposedToolName=' || COALESCE(m.proposedToolName, '<null>') ||
+                           ';proposedToolPayload=' || COALESCE(m.proposedToolPayload, '<null>') ||
+                           ';payloadHash=' || COALESCE(m.payloadHash, '<null>') ||
+                           ';approvalId=' || COALESCE(m.approvalId, '<null>') ||
+                           ';actionResolved=' || m.actionResolved || ';createdAt=' || m.createdAt,
+                           m.createdAt, NULL
+                    FROM assistant_messages m
+                    JOIN ai_agents a ON a.id = m.agentId
+                    WHERE m.businessId IS NULL AND a.businessId IS NOT NULL
+                """.trimIndent())
                 // Tasks: attribute only when all available parent relationships agree.
                 db.execSQL("""
                     UPDATE business_tasks
