@@ -648,5 +648,6 @@ fun AssistantMessage.toEntity(ownerId: String?) = AssistantMessageEntity(
     payloadHash = payloadHash,
     approvalId = approvalId,
     actionResolved = actionResolved,
-    createdAt = createdAt
+    createdAt = createdAt,
+    ownerId = ownerId
 )
