@@ -201,6 +201,17 @@ class DatabaseMigrationAndIntegrityTest {
                     assertEquals("owner_abc", c.getString(0))
                 }
             }
+            // Legacy global channel configuration is preserved but deliberately unattributed.
+            wdb.query("SELECT id, ownerId, channelName, configuredAccount, connected, updatedAt FROM channel_configs").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("legacy_channel_" + "5748415453415050".lowercase(), c.getString(0))
+                assertTrue(c.isNull(1))
+                assertEquals("WHATSAPP", c.getString(2))
+                assertEquals("+201000000000", c.getString(3))
+                assertEquals(1, c.getInt(4))
+                assertEquals(1008L, c.getLong(5))
+                assertFalse(c.moveToNext())
+            }
             wdb.query("PRAGMA foreign_key_check").use { assertEquals(0, it.count) }
             wdb.query("PRAGMA integrity_check").use { c ->
                 assertTrue(c.moveToFirst())
