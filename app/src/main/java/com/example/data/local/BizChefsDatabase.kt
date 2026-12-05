@@ -397,6 +397,12 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 END
                 """.trimIndent(),
                 """
+                DROP TRIGGER IF EXISTS trg_automation_logs_idempotency_insert
+                """.trimIndent(),
+                """
+                DROP TRIGGER IF EXISTS trg_automation_logs_idempotency_update
+                """.trimIndent(),
+                """
                 CREATE TRIGGER IF NOT EXISTS trg_automation_logs_idempotency_insert
                 BEFORE INSERT ON automation_logs
                 FOR EACH ROW
@@ -404,22 +410,25 @@ abstract class BizChefsDatabase : RoomDatabase() {
                   OR EXISTS (
                     SELECT 1 FROM automation_logs
                     WHERE idempotencyKey = NEW.idempotencyKey
+                      AND ownerId = NEW.ownerId
                   )
                 BEGIN
-                    SELECT RAISE(ABORT, 'Automation idempotency key must be nonblank and unique');
+                    SELECT RAISE(ABORT, 'Automation idempotency key must be nonblank and unique within its owner');
                 END
                 """.trimIndent(),
                 """
                 CREATE TRIGGER IF NOT EXISTS trg_automation_logs_idempotency_update
-                BEFORE UPDATE OF idempotencyKey ON automation_logs
+                BEFORE UPDATE OF idempotencyKey, ownerId ON automation_logs
                 FOR EACH ROW
                 WHEN TRIM(NEW.idempotencyKey) = ''
                   OR EXISTS (
                     SELECT 1 FROM automation_logs
-                    WHERE idempotencyKey = NEW.idempotencyKey AND id != OLD.id
+                    WHERE idempotencyKey = NEW.idempotencyKey
+                      AND ownerId = NEW.ownerId
+                      AND id != OLD.id
                   )
                 BEGIN
-                    SELECT RAISE(ABORT, 'Automation idempotency key must be nonblank and unique');
+                    SELECT RAISE(ABORT, 'Automation idempotency key must be nonblank and unique within its owner');
                 END
                 """.trimIndent()
             )
@@ -1451,6 +1460,8 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE `channel_configs_new` RENAME TO `channel_configs`")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_channel_configs_ownerId` ON `channel_configs` (`ownerId`)")
                 db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_channel_configs_ownerId_channelName` ON `channel_configs` (`ownerId`, `channelName`)")
+                db.execSQL("DROP INDEX IF EXISTS `index_automation_logs_idempotencyKey`")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_automation_logs_ownerId_idempotencyKey` ON `automation_logs` (`ownerId`, `idempotencyKey`)")
 
                 // Preserve full source snapshots when present parents disagree. These
                 // records remain ownerless and are never exposed to an unlocked owner.
