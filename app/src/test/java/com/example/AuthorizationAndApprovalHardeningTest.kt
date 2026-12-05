@@ -180,7 +180,7 @@ class AuthorizationAndApprovalHardeningTest {
         db.approvalRequestDao().insert(
             ApprovalRequestEntity(
                 id = "apr_b",
-                businessId = null,
+                businessId = "biz_b",
                 agentId = "ag_b",
                 agentName = "Foreign Agent",
                 actionId = "act_b_1",
