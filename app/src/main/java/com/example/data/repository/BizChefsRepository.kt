@@ -1583,15 +1583,19 @@ class BizChefsRepository(
                     business = db.businessDao().getById(targetBusinessId)
                 )
 
-                // Idempotency keys are globally unique in v3. Never return a log
-                // belonging to a different rule or scope when a key is reused.
+                // Idempotency keys are global in v3. A duplicate can be reused only
+                // after proving that its original log belongs to this owner. Preserve
+                // the established same-owner cross-rule idempotency behavior.
                 val duplicate = db.automationDao().findLogByIdempotencyKey(idempotencyKey)
                 if (duplicate != null) {
-                    if (duplicate.ruleId != dbRule.id || duplicate.businessId != dbRule.businessId) {
-                        return@withAutomationIdempotencyLock Result.failure(
-                            SecurityException("Automation idempotency key is already assigned.")
+                    val duplicateBusinessId = duplicate.businessId
+                        ?: return@withAutomationIdempotencyLock Result.failure(
+                            SecurityException("Automation log has no verifiable owner scope.")
                         )
-                    }
+                    AuthorizationGuard.requireBusinessOwnedAndActive(
+                        session = session,
+                        business = db.businessDao().getById(duplicateBusinessId)
+                    )
                     return@withAutomationIdempotencyLock Result.success(duplicate.toDomain())
                 }
 
