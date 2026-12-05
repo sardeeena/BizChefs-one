@@ -186,6 +186,21 @@ class DatabaseMigrationAndIntegrityTest {
 
             // Verify integrity checks
             val wdb = migratedDb.openHelper.writableDatabase
+
+            // v4 backfills only ownership proven by the preserved business/agent relationships.
+            listOf(
+                "business_tasks" to "tsk_1",
+                "notifications" to "ntf_1",
+                "audit_events" to "aud_1",
+                "automation_rules" to "auto_1",
+                "automation_logs" to "alog_1",
+                "assistant_messages" to "msg_1"
+            ).forEach { (table, id) ->
+                wdb.query("SELECT ownerId FROM `$table` WHERE id = ?", arrayOf(id)).use { c ->
+                    assertTrue("Expected row $table/$id", c.moveToFirst())
+                    assertEquals("owner_abc", c.getString(0))
+                }
+            }
             wdb.query("PRAGMA foreign_key_check").use { assertEquals(0, it.count) }
             wdb.query("PRAGMA integrity_check").use { c ->
                 assertTrue(c.moveToFirst())
