@@ -100,20 +100,9 @@ class BizChefsRepository(
         }
     }
 
-    val tasksFlow: Flow<List<BusinessTask>> = combine(
-        sessionFlow,
-        allOwnedBusinessIdsFlow,
-        agentsFlow,
-        db.businessTaskDao().observeTasksForOwner(session.ownerId)
-    ) { session, ownedIds, ownedAgents, tasks ->
-        if (!session.isUnlocked) emptyList()
-        else {
-            val ownedAgentIds = ownedAgents.mapTo(HashSet()) { it.id }
-            tasks.filter {
-                (it.businessId != null && it.businessId in ownedIds) ||
-                    (it.businessId == null && it.assignedAgentId != null && it.assignedAgentId in ownedAgentIds)
-            }.map { it.toDomain() }
-        }
+    val tasksFlow: Flow<List<BusinessTask>> = sessionFlow.flatMapLatest { session ->
+        if (!session.isUnlocked || session.ownerId.isBlank()) flowOf(emptyList())
+        else db.businessTaskDao().observeTasksForOwner(session.ownerId).map { rows -> rows.map { it.toDomain() } }
     }
 
     val approvalsFlow: Flow<List<ApprovalRequest>> = combine(
@@ -143,59 +132,24 @@ class BizChefsRepository(
         }
     }
 
-    val notificationsFlow: Flow<List<NotificationItem>> = combine(
-        sessionFlow,
-        allOwnedBusinessIdsFlow,
-        db.notificationDao().observeForOwner(session.ownerId)
-    ) { session, ownedIds, notifications ->
-        if (!session.isUnlocked) emptyList()
-        else {
-            notifications.filter { it.businessId != null && it.businessId in ownedIds }
-                .map { it.toDomain() }
-        }
+    val notificationsFlow: Flow<List<NotificationItem>> = sessionFlow.flatMapLatest { session ->
+        if (!session.isUnlocked || session.ownerId.isBlank()) flowOf(emptyList())
+        else db.notificationDao().observeForOwner(session.ownerId).map { rows -> rows.map { it.toDomain() } }
     }
 
-    val auditEventsFlow: Flow<List<AuditEvent>> = combine(
-        sessionFlow,
-        allOwnedBusinessIdsFlow,
-        agentsFlow,
-        db.auditEventDao().observeRecentEventsForOwner(session.ownerId)
-    ) { session, ownedIds, ownedAgents, events ->
-        if (!session.isUnlocked) emptyList()
-        else {
-            val ownedAgentIds = ownedAgents.mapTo(HashSet()) { it.id }
-            events.filter {
-                (it.businessId != null && it.businessId in ownedIds) ||
-                    (it.businessId == null && (
-                        it.actorId == session.ownerId ||
-                            it.actorId in ownedAgentIds
-                        ))
-            }.map { it.toDomain() }
-        }
+    val auditEventsFlow: Flow<List<AuditEvent>> = sessionFlow.flatMapLatest { session ->
+        if (!session.isUnlocked || session.ownerId.isBlank()) flowOf(emptyList())
+        else db.auditEventDao().observeRecentEventsForOwner(session.ownerId).map { rows -> rows.map { it.toDomain() } }
     }
 
-    val automationRulesFlow: Flow<List<AutomationRule>> = combine(
-        sessionFlow,
-        allOwnedBusinessIdsFlow,
-        db.automationDao().observeRulesForOwner(session.ownerId)
-    ) { session, ownedIds, rules ->
-        if (!session.isUnlocked) emptyList()
-        else {
-            rules.filter { it.businessId != null && it.businessId in ownedIds }
-                .map { it.toDomain() }
-        }
+    val automationRulesFlow: Flow<List<AutomationRule>> = sessionFlow.flatMapLatest { session ->
+        if (!session.isUnlocked || session.ownerId.isBlank()) flowOf(emptyList())
+        else db.automationDao().observeRulesForOwner(session.ownerId).map { rows -> rows.map { it.toDomain() } }
     }
 
-    val automationLogsFlow: Flow<List<AutomationLog>> = combine(
-        sessionFlow,
-        allOwnedBusinessIdsFlow,
-        db.automationDao().observeLogsForOwner(session.ownerId)
-    ) { session, ownedIds, logs ->
-        if (!session.isUnlocked) emptyList()
-        else {
-            logs.filter { it.businessId != null && it.businessId in ownedIds }
-                .map { it.toDomain() }
-        }
+    val automationLogsFlow: Flow<List<AutomationLog>> = sessionFlow.flatMapLatest { session ->
+        if (!session.isUnlocked || session.ownerId.isBlank()) flowOf(emptyList())
+        else db.automationDao().observeLogsForOwner(session.ownerId).map { rows -> rows.map { it.toDomain() } }
     }
 
     /**
