@@ -197,7 +197,7 @@ class AuthorizationAndApprovalHardeningTest {
             )
         )
 
-        // Unlocked Owner A cannot see Owner B's business, agent, or approval (even with businessId=null)
+        // Unlocked Owner A cannot see Owner B's business, agent, or approval.
         assertEquals(listOf(myBiz.id), repository.businessesFlow.first().map { it.id })
         assertFalse(repository.approvalsFlow.first().any { it.id == "apr_b" })
 
@@ -213,7 +213,7 @@ class AuthorizationAndApprovalHardeningTest {
                 priority = TaskPriority.HIGH.name,
                 dueAt = now + 60_000L,
                 createdAt = now,
-                ownerId = "owner_foreign"
+                ownerId = "owner_b"
             )
         )
 
