@@ -47,7 +47,8 @@ class DaoOwnerScopeTest {
             assertEquals("PENDING", db.businessTaskDao().getById("task_a")!!.status)
             assertEquals(1, db.businessTaskDao().updateStatus("task_a", "DONE", "owner_a"))
             assertEquals(0, db.businessTaskDao().updateStatus("task_personal_a", "DONE", "owner_b"))
-            assertEquals(1, db.businessTaskDao().updateStatus("task_personal_a", "DONE", "owner_a"))
+            assertEquals(0, db.businessTaskDao().updateStatus("task_personal_a", "DONE", "owner_a"))
+            assertEquals("PENDING", db.businessTaskDao().getById("task_personal_a")!!.status)
 
             assertEquals(0, db.aiAgentDao().updateLastActive("agent_a", "owner_b", 100))
             assertEquals(1, db.aiAgentDao().updateLastActive("agent_a", "owner_a", 101))
@@ -60,7 +61,8 @@ class DaoOwnerScopeTest {
             assertEquals(1, db.notificationDao().markRead("notification_a", "owner_a"))
             assertEquals(0, db.notificationDao().markRead("notification_b", "owner_a"))
             assertEquals(1, db.notificationDao().markRead("notification_b", "owner_b"))
-            assertEquals(1, db.notificationDao().markRead("notification_global", "owner_a"))
+            assertEquals(0, db.notificationDao().markRead("notification_global", "owner_a"))
+            assertEquals(false, db.notificationDao().getById("notification_global")!!.isRead)
 
             db.automationDao().upsertRule(rule("rule_a", "business_a"))
             db.automationDao().upsertRule(rule("rule_b", "business_b"))
