@@ -1,236 +1,280 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.domain.model.*
 import com.example.ui.components.*
-import com.example.ui.theme.*
+import com.example.ui.theme.bizChefs
 import com.example.ui.viewmodel.DashboardUiState
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     state: DashboardUiState,
     onSelectBusiness: (String?) -> Unit,
+    onSelectThemeMode: (ThemeMode) -> Unit,
+    onSelectLanguage: (AppLanguage) -> Unit,
     onOpenAssistant: () -> Unit,
+    onOpenTasks: () -> Unit,
+    onOpenReports: () -> Unit,
     onOpenBusinesses: () -> Unit,
-    onOpenAgents: () -> Unit,
-    onOpenAutomation: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenSupport: () -> Unit,
+    onLockSession: () -> Unit,
     onCreateBusiness: (String, String, String, String) -> Unit,
     onCreateTask: (String?, String?, String, String, TaskPriority) -> Unit,
+    onLogFinancialRecord: (String, LedgerEntryType, String, String, String) -> Unit,
     onCycleTaskStatus: (BusinessTask) -> Unit,
     onResolveApproval: (String, Boolean) -> Unit,
     onDismissNotification: (String) -> Unit
 ) {
+    val palette = MaterialTheme.bizChefs
+    var selectedPeriod by remember { mutableStateOf(PerformancePeriod.THIS_MONTH) }
     var showCreateBusiness by remember { mutableStateOf(false) }
     var showCreateTask by remember { mutableStateOf(false) }
+    var showLogLedger by remember { mutableStateOf(false) }
+    var showNotificationsSheet by remember { mutableStateOf(false) }
+
+    val openTasksCount = remember(state.scopedTasks) {
+        state.scopedTasks.count { it.status != TaskStatus.COMPLETED }
+    }
+    val completedTasksCount = remember(state.scopedTasks) {
+        state.scopedTasks.count { it.status == TaskStatus.COMPLETED }
+    }
+    val activeBusinessesCount = remember(state.businesses) {
+        state.businesses.count { it.active }
+    }
+    val activeAgentsCount = remember(state.scopedAgents) {
+        state.scopedAgents.count { it.status == AgentStatus.ACTIVE }
+    }
+    val revenueSummary = remember(state.scopedRecords, state.selectedBusiness) {
+        val preferredCurrency = state.selectedBusiness?.currency
+            ?: state.scopedRecords.firstOrNull()?.currency
+            ?: "USD"
+        val matchingEntries = state.scopedRecords.filter {
+            it.currency == preferredCurrency &&
+                (it.entryType == LedgerEntryType.REVENUE || it.entryType == LedgerEntryType.INVOICE)
+        }
+        val totalMinor = matchingEntries.sumOf { it.amountCents }
+        if (matchingEntries.isEmpty()) {
+            "—" to 0
+        } else {
+            formatCurrencyCents(totalMinor, preferredCurrency) to matchingEntries.size
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .background(palette.background),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Executive Hero Header
+        // Brand Header with Notification Bell & Profile Menu
         item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(MaterialTheme.shapes.large)
-                    .border(1.dp, GoldHairline, MaterialTheme.shapes.large)
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_bizchefs_hero_1796335504808),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.matchParentSize()
-                )
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    ObsidianBlack.copy(alpha = 0.92f),
-                                    ObsidianBlack.copy(alpha = 0.65f)
-                                )
-                            )
-                        )
-                )
-                Column(modifier = Modifier.padding(20.dp)) {
-                    StatusPill(
-                        label = "${stringResource(R.string.home_welcome_prefix)} • ${state.session.role.titleEn}",
-                        color = ChampagneGold,
-                        containerColor = GoldContainerDark.copy(alpha = 0.9f)
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = state.session.ownerName.ifBlank { stringResource(R.string.brand_name) },
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = SoftIvory
-                    )
-                    Text(
-                        text = stringResource(R.string.brand_tagline),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = SilverText
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    Button(
-                        onClick = onOpenAssistant,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = ChampagneGold,
-                            contentColor = ObsidianBlack
-                        ),
-                        modifier = Modifier
-                            .testTag("home_open_assistant_btn")
-                            .minimumInteractiveComponentSize()
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.AutoAwesome,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.home_ai_shortcut_title))
-                        Spacer(Modifier.width(6.dp))
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-            }
-        }
-
-        // Business Scope Selector
-        item {
-            BusinessScopeSelector(
-                businesses = state.businesses,
-                selectedBusinessId = state.session.selectedBusinessId,
-                allBusinessesLabel = stringResource(R.string.home_all_businesses),
-                onSelect = onSelectBusiness
+            HomeTopBar(
+                ownerName = state.session.ownerName,
+                unreadNotificationCount = state.scopedNotifications.size,
+                currentThemeMode = state.session.themeMode,
+                currentLanguage = state.session.language,
+                onOpenNotifications = { showNotificationsSheet = true },
+                onSelectThemeMode = onSelectThemeMode,
+                onSelectLanguage = onSelectLanguage,
+                onOpenSettings = onOpenSettings,
+                onLockSession = onLockSession
             )
         }
 
-        // All-Business / Selected Business KPI Strip
+        // Executive Welcome Hero Banner
         item {
-            SectionHeader(title = stringResource(R.string.home_section_overview))
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                KpiTile(
-                    label = stringResource(R.string.home_kpi_businesses),
-                    value = state.businesses.size.toString(),
-                    icon = Icons.Outlined.Business,
-                    modifier = Modifier.weight(1f)
-                )
-                KpiTile(
-                    label = stringResource(R.string.home_kpi_agents),
-                    value = state.scopedAgents.count { it.status == AgentStatus.ACTIVE }.toString(),
-                    icon = Icons.Outlined.SmartToy,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                KpiTile(
-                    label = stringResource(R.string.home_kpi_tasks),
-                    value = state.scopedTasks.count { it.status != TaskStatus.COMPLETED }.toString(),
-                    icon = Icons.Outlined.TaskAlt,
-                    modifier = Modifier.weight(1f)
-                )
-                KpiTile(
-                    label = stringResource(R.string.home_kpi_approvals),
-                    value = state.scopedApprovals.size.toString(),
-                    icon = Icons.Outlined.VerifiedUser,
-                    accent = if (state.scopedApprovals.isNotEmpty()) AmberWarning else ChampagneGold,
-                    modifier = Modifier.weight(1f)
+            WelcomeHeroBanner(
+                ownerName = state.session.ownerName,
+                onOpenAssistant = onOpenAssistant
+            )
+        }
+
+        // Multi-Business Scope Filter Chips (shown cleanly)
+        if (state.businesses.isNotEmpty()) {
+            item {
+                BusinessScopeSelector(
+                    businesses = state.businesses,
+                    selectedBusinessId = state.session.selectedBusinessId,
+                    allBusinessesLabel = stringResource(R.string.home_all_businesses),
+                    onSelect = onSelectBusiness
                 )
             }
         }
 
-        // Quick Actions
+        // 2x2 Summary KPI Grid matching Reference Visual Rhythm
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SummaryMetricCard(
+                        title = stringResource(R.string.home_kpi_tasks),
+                        value = openTasksCount.toString(),
+                        subLabel = if (completedTasksCount > 0) {
+                            stringResource(R.string.home_kpi_tasks_done, completedTasksCount)
+                        } else {
+                            stringResource(R.string.home_kpi_tasks_total, state.scopedTasks.size)
+                        },
+                        icon = Icons.Outlined.DateRange,
+                        iconTint = palette.cobalt,
+                        iconBackground = palette.cobaltContainer,
+                        subLabelColor = if (openTasksCount > 0) palette.cobalt else palette.emerald,
+                        onClick = onOpenTasks,
+                        modifier = Modifier.weight(1f),
+                        testTag = "home_kpi_tasks"
+                    )
+                    SummaryMetricCard(
+                        title = stringResource(R.string.home_kpi_revenue),
+                        value = revenueSummary.first,
+                        subLabel = if (revenueSummary.second > 0) {
+                            stringResource(R.string.home_kpi_entries_count, revenueSummary.second)
+                        } else {
+                            stringResource(R.string.home_kpi_no_entries)
+                        },
+                        icon = Icons.Outlined.AccountBalanceWallet,
+                        iconTint = palette.emerald,
+                        iconBackground = palette.emeraldContainer,
+                        subLabelColor = if (revenueSummary.second > 0) palette.emerald else palette.textMuted,
+                        onClick = onOpenReports,
+                        modifier = Modifier.weight(1f),
+                        testTag = "home_kpi_revenue"
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SummaryMetricCard(
+                        title = stringResource(R.string.home_kpi_businesses),
+                        value = activeBusinessesCount.toString(),
+                        subLabel = stringResource(R.string.home_kpi_agents_count, activeAgentsCount),
+                        icon = Icons.Outlined.Group,
+                        iconTint = palette.amber,
+                        iconBackground = palette.amberContainer,
+                        subLabelColor = palette.amber,
+                        onClick = onOpenBusinesses,
+                        modifier = Modifier.weight(1f),
+                        testTag = "home_kpi_businesses"
+                    )
+                    SummaryMetricCard(
+                        title = stringResource(R.string.home_kpi_approvals),
+                        value = state.scopedApprovals.size.toString(),
+                        subLabel = if (state.scopedApprovals.isNotEmpty()) {
+                            stringResource(R.string.home_kpi_approvals_pending)
+                        } else {
+                            stringResource(R.string.home_kpi_approvals_clear)
+                        },
+                        icon = Icons.Outlined.VerifiedUser,
+                        iconTint = palette.violet,
+                        iconBackground = palette.violetContainer,
+                        subLabelColor = if (state.scopedApprovals.isNotEmpty()) palette.violet else palette.emerald,
+                        onClick = onOpenTasks,
+                        modifier = Modifier.weight(1f),
+                        testTag = "home_kpi_approvals"
+                    )
+                }
+            }
+        }
+
+        // Business Performance Smooth Gold Area Chart
+        item {
+            BusinessPerformanceChartCard(
+                records = state.scopedRecords,
+                selectedPeriod = selectedPeriod,
+                onSelectPeriod = { selectedPeriod = it },
+                onLogEntryClick = {
+                    if (state.businesses.isEmpty()) showCreateBusiness = true else showLogLedger = true
+                }
+            )
+        }
+
+        // Full-Width Prominent Gold CTA Button
+        item {
+            GoldPrimaryButton(
+                text = stringResource(R.string.action_new_task),
+                icon = Icons.Outlined.EventAvailable,
+                onClick = { showCreateTask = true },
+                modifier = Modifier.testTag("home_primary_new_task_btn")
+            )
+        }
+
+        // Quick Actions (4-tile row matching Reference)
         item {
             SectionHeader(title = stringResource(R.string.home_section_quick_actions))
             Spacer(Modifier.height(8.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                item {
-                    QuickActionPill(
-                        label = stringResource(R.string.action_new_business),
-                        icon = Icons.Outlined.AddBusiness,
-                        tag = "quick_new_business",
-                        onClick = { showCreateBusiness = true }
-                    )
-                }
-                item {
-                    QuickActionPill(
-                        label = stringResource(R.string.action_new_task),
-                        icon = Icons.Outlined.AddTask,
-                        tag = "quick_new_task",
-                        onClick = { showCreateTask = true }
-                    )
-                }
-                item {
-                    QuickActionPill(
-                        label = stringResource(R.string.action_new_agent),
-                        icon = Icons.Outlined.PersonAddAlt,
-                        tag = "quick_new_agent",
-                        onClick = onOpenAgents
-                    )
-                }
-                item {
-                    QuickActionPill(
-                        label = stringResource(R.string.action_new_automation),
-                        icon = Icons.Outlined.Bolt,
-                        tag = "quick_new_automation",
-                        onClick = onOpenAutomation
-                    )
-                }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                QuickActionTile(
+                    label = stringResource(R.string.quick_view_tasks),
+                    icon = Icons.Outlined.DateRange,
+                    iconTint = palette.cobalt,
+                    iconBackground = palette.cobaltContainer,
+                    onClick = onOpenTasks,
+                    modifier = Modifier.weight(1f),
+                    testTag = "quick_view_tasks"
+                )
+                QuickActionTile(
+                    label = stringResource(R.string.quick_view_reports),
+                    icon = Icons.Outlined.BarChart,
+                    iconTint = palette.emerald,
+                    iconBackground = palette.emeraldContainer,
+                    onClick = onOpenReports,
+                    modifier = Modifier.weight(1f),
+                    testTag = "quick_view_reports"
+                )
+                QuickActionTile(
+                    label = stringResource(R.string.nav_settings),
+                    icon = Icons.Outlined.Settings,
+                    iconTint = palette.violet,
+                    iconBackground = palette.violetContainer,
+                    onClick = onOpenSettings,
+                    modifier = Modifier.weight(1f),
+                    testTag = "quick_settings"
+                )
+                QuickActionTile(
+                    label = stringResource(R.string.quick_support),
+                    icon = Icons.Outlined.HeadsetMic,
+                    iconTint = palette.amber,
+                    iconBackground = palette.amberContainer,
+                    onClick = onOpenSupport,
+                    modifier = Modifier.weight(1f),
+                    testTag = "quick_support"
+                )
             }
         }
 
-        // Pending Approvals
-        item {
-            SectionHeader(title = stringResource(R.string.home_section_approvals))
-            Spacer(Modifier.height(8.dp))
-            if (state.scopedApprovals.isEmpty()) {
-                EmptyStateCard(
-                    icon = Icons.Outlined.VerifiedUser,
-                    message = stringResource(R.string.home_empty_approvals)
+        // Pending Approvals Action Queue (only expanded prominently when pending, else crisp status)
+        if (state.scopedApprovals.isNotEmpty()) {
+            item {
+                SectionHeader(
+                    title = stringResource(R.string.home_section_approvals),
+                    actionLabel = stringResource(R.string.common_view_all),
+                    onActionClick = onOpenTasks
                 )
-            } else {
+                Spacer(Modifier.height(8.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    state.scopedApprovals.take(4).forEach { approval ->
+                    state.scopedApprovals.take(3).forEach { approval ->
                         LuxuryCard(highlighted = true) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -240,27 +284,28 @@ fun HomeScreen(
                                 Text(
                                     text = approval.agentName,
                                     style = MaterialTheme.typography.titleMedium,
-                                    color = ChampagneGold
+                                    color = palette.gold,
+                                    modifier = Modifier.weight(1f)
                                 )
                                 StatusPill(
                                     label = approval.actionType,
-                                    color = AmberWarning,
-                                    containerColor = AmberContainer
+                                    color = palette.amber,
+                                    containerColor = palette.amberContainer
                                 )
                             }
                             Spacer(Modifier.height(6.dp))
                             Text(
                                 text = approval.summary,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = SoftIvory
+                                color = palette.textPrimary
                             )
                             Spacer(Modifier.height(10.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Button(
                                     onClick = { onResolveApproval(approval.id, true) },
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = EmeraldSuccess,
-                                        contentColor = ObsidianBlack
+                                        containerColor = palette.emerald,
+                                        contentColor = palette.background
                                     ),
                                     modifier = Modifier.minimumInteractiveComponentSize()
                                 ) {
@@ -270,7 +315,7 @@ fun HomeScreen(
                                     onClick = { onResolveApproval(approval.id, false) },
                                     modifier = Modifier.minimumInteractiveComponentSize()
                                 ) {
-                                    Text(stringResource(R.string.action_reject), color = CrimsonError)
+                                    Text(stringResource(R.string.action_reject), color = palette.crimson)
                                 }
                             }
                         }
@@ -279,7 +324,7 @@ fun HomeScreen(
             }
         }
 
-        // Today's Tasks
+        // Today's Tasks Preview
         item {
             SectionHeader(
                 title = stringResource(R.string.home_section_tasks),
@@ -296,7 +341,7 @@ fun HomeScreen(
                 )
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    state.scopedTasks.take(5).forEach { task ->
+                    state.scopedTasks.take(4).forEach { task ->
                         val bizName = state.businesses.firstOrNull { it.id == task.businessId }?.name
                             ?: stringResource(R.string.assistant_scope_personal)
                         LuxuryCard(onClick = { onCycleTaskStatus(task) }) {
@@ -309,7 +354,7 @@ fun HomeScreen(
                                     Text(
                                         text = task.title,
                                         style = MaterialTheme.typography.titleMedium,
-                                        color = SoftIvory,
+                                        color = palette.textPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -317,15 +362,15 @@ fun HomeScreen(
                                     Text(
                                         text = "$bizName • ${task.priority.name}",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MutedSlate
+                                        color = palette.textSecondary
                                     )
                                 }
                                 Spacer(Modifier.width(8.dp))
                                 val (pillColor, pillBg) = when (task.status) {
-                                    TaskStatus.COMPLETED -> EmeraldSuccess to EmeraldContainer
-                                    TaskStatus.IN_PROGRESS -> CobaltInfo to CobaltContainer
-                                    TaskStatus.BLOCKED -> CrimsonError to CrimsonContainer
-                                    TaskStatus.PENDING -> ChampagneGold to GoldContainerDark
+                                    TaskStatus.COMPLETED -> palette.emerald to palette.emeraldContainer
+                                    TaskStatus.IN_PROGRESS -> palette.cobalt to palette.cobaltContainer
+                                    TaskStatus.BLOCKED -> palette.crimson to palette.crimsonContainer
+                                    TaskStatus.PENDING -> palette.gold to palette.goldContainer
                                 }
                                 StatusPill(label = task.status.name, color = pillColor, containerColor = pillBg)
                             }
@@ -335,130 +380,7 @@ fun HomeScreen(
             }
         }
 
-        // Important Notifications
-        item {
-            SectionHeader(title = stringResource(R.string.home_section_notifications))
-            Spacer(Modifier.height(8.dp))
-            if (state.scopedNotifications.isEmpty()) {
-                EmptyStateCard(
-                    icon = Icons.Outlined.NotificationsNone,
-                    message = stringResource(R.string.home_empty_notifications)
-                )
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    state.scopedNotifications.take(4).forEach { notif ->
-                        LuxuryCard {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(notif.title, style = MaterialTheme.typography.titleSmall, color = ChampagneGold)
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(notif.body, style = MaterialTheme.typography.bodySmall, color = SilverText)
-                                }
-                                IconButton(
-                                    onClick = { onDismissNotification(notif.id) },
-                                    modifier = Modifier.minimumInteractiveComponentSize()
-                                ) {
-                                    Icon(Icons.Outlined.Done, contentDescription = "Dismiss", tint = MutedSlate)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Business Performance Summary (Honest verified records only)
-        item {
-            SectionHeader(
-                title = stringResource(R.string.home_section_performance),
-                actionLabel = if (state.businesses.isNotEmpty()) stringResource(R.string.nav_businesses) else null,
-                onActionClick = onOpenBusinesses
-            )
-            Spacer(Modifier.height(8.dp))
-            if (state.scopedRecords.isEmpty()) {
-                EmptyStateCard(
-                    icon = Icons.Outlined.AccountBalance,
-                    message = stringResource(R.string.home_empty_performance),
-                    ctaLabel = if (state.businesses.isEmpty()) stringResource(R.string.action_new_business) else null,
-                    onCtaClick = if (state.businesses.isEmpty()) ({ showCreateBusiness = true }) else null
-                )
-            } else {
-                val grouped = state.scopedRecords.groupBy { it.currency }
-                LuxuryCard {
-                    grouped.forEach { (currency, list) ->
-                        val revenue = list.filter { it.entryType == LedgerEntryType.REVENUE }.sumOf { it.amountCents }
-                        val expense = list.filter { it.entryType == LedgerEntryType.EXPENSE }.sumOf { it.amountCents }
-                        Text(
-                            text = "Owner-Verified Ledger ($currency)",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = ChampagneGold
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Recorded Revenue", style = MaterialTheme.typography.bodySmall, color = SilverText)
-                            Text(formatCurrencyCents(revenue, currency), style = MaterialTheme.typography.labelLarge, color = EmeraldSuccess)
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Recorded Expenses", style = MaterialTheme.typography.bodySmall, color = SilverText)
-                            Text(formatCurrencyCents(expense, currency), style = MaterialTheme.typography.labelLarge, color = CrimsonError)
-                        }
-                        Spacer(Modifier.height(8.dp))
-                    }
-                    Text(
-                        text = "Reflects manual verified entries only. External bank feeds are not connected.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MutedSlate
-                    )
-                }
-            }
-        }
-
-        // Recent Activity
-        item {
-            SectionHeader(title = stringResource(R.string.home_section_activity))
-            Spacer(Modifier.height(8.dp))
-            if (state.scopedAuditEvents.isEmpty()) {
-                EmptyStateCard(
-                    icon = Icons.Outlined.History,
-                    message = stringResource(R.string.home_empty_activity)
-                )
-            } else {
-                LuxuryCard {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        state.scopedAuditEvents.take(5).forEach { ev ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.Top
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(ev.action, style = MaterialTheme.typography.labelLarge, color = SoftIvory)
-                                    Text(ev.details, style = MaterialTheme.typography.bodySmall, color = MutedSlate)
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = formatTimestamp(ev.timestamp),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ChampagneGold
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-        }
+        item { Spacer(Modifier.height(8.dp)) }
     }
 
     if (showCreateBusiness) {
@@ -482,65 +404,70 @@ fun HomeScreen(
             }
         )
     }
-}
 
-@Composable
-private fun KpiTile(
-    label: String,
-    value: String,
-    icon: ImageVector,
-    modifier: Modifier = Modifier,
-    accent: Color = ChampagneGold
-) {
-    LuxuryCard(modifier = modifier) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodySmall,
-                color = SilverText,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = value,
-            style = MaterialTheme.typography.headlineMedium,
-            color = SoftIvory
+    if (showLogLedger && state.businesses.isNotEmpty()) {
+        val targetBiz = state.selectedBusiness ?: state.businesses.first()
+        AddFinancialRecordDialog(
+            currency = targetBiz.currency,
+            onDismiss = { showLogLedger = false },
+            onConfirm = { type, title, amount ->
+                onLogFinancialRecord(targetBiz.id, type, title, amount, targetBiz.currency)
+                showLogLedger = false
+            }
         )
     }
-}
 
-@Composable
-private fun QuickActionPill(
-    label: String,
-    icon: ImageVector,
-    tag: String,
-    onClick: () -> Unit
-) {
-    ElevatedButton(
-        onClick = onClick,
-        colors = ButtonDefaults.elevatedButtonColors(
-            containerColor = CharcoalElevated,
-            contentColor = ChampagneGold
-        ),
-        modifier = Modifier
-            .testTag(tag)
-            .minimumInteractiveComponentSize()
-    ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge)
+    if (showNotificationsSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showNotificationsSheet = false },
+            containerColor = palette.card
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.home_section_notifications),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = palette.textPrimary
+                )
+                if (state.scopedNotifications.isEmpty()) {
+                    EmptyStateCard(
+                        icon = Icons.Outlined.NotificationsNone,
+                        message = stringResource(R.string.home_empty_notifications)
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 360.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(state.scopedNotifications, key = { it.id }) { notif ->
+                            LuxuryCard {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(notif.title, style = MaterialTheme.typography.titleSmall, color = palette.gold)
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(notif.body, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                                    }
+                                    IconButton(
+                                        onClick = { onDismissNotification(notif.id) },
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
+                                        Icon(Icons.Outlined.Done, contentDescription = "Dismiss", tint = palette.emerald)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

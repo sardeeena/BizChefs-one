@@ -343,6 +343,10 @@ class BizChefsRepository(
         uiPreferences.setLanguage(language)
     }
 
+    suspend fun setThemeMode(themeMode: ThemeMode) {
+        uiPreferences.setThemeMode(themeMode)
+    }
+
     suspend fun setTtsEnabled(enabled: Boolean) {
         uiPreferences.setTtsEnabled(enabled)
     }

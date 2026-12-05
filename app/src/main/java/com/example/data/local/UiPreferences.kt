@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.domain.model.AppLanguage
+import com.example.domain.model.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -15,7 +16,8 @@ data class UiSettings(
     val ttsEnabled: Boolean = false,
     val selectedBusinessId: String? = null,
     val inactivityTimeoutMs: Long = DEFAULT_INACTIVITY_TIMEOUT_MS,
-    val lockOnBackground: Boolean = true
+    val lockOnBackground: Boolean = true,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM
 ) {
     companion object {
         const val DEFAULT_INACTIVITY_TIMEOUT_MS = 5 * 60_000L
@@ -23,7 +25,7 @@ data class UiSettings(
 }
 
 /**
- * Stores strictly non-sensitive UI preferences (language, TTS toggle, inactivity preference).
+ * Stores strictly non-sensitive UI preferences (language, theme mode, TTS toggle, inactivity preference).
  * Separated from VaultPreferences so backup_rules.xml can safely back up UI settings without
  * ever exporting authentication verifiers, salts, or private records.
  */
@@ -38,6 +40,7 @@ class UiPreferences(
         val SELECTED_BUSINESS_ID = stringPreferencesKey("selected_business_id")
         val INACTIVITY_TIMEOUT_MS = longPreferencesKey("inactivity_timeout_ms")
         val LOCK_ON_BACKGROUND = booleanPreferencesKey("lock_on_background")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
     }
 
     val settingsFlow: Flow<UiSettings> = dataStore.data.map { prefs ->
@@ -47,12 +50,17 @@ class UiPreferences(
             selectedBusinessId = prefs[Keys.SELECTED_BUSINESS_ID]?.takeIf { it.isNotBlank() },
             inactivityTimeoutMs = (prefs[Keys.INACTIVITY_TIMEOUT_MS] ?: UiSettings.DEFAULT_INACTIVITY_TIMEOUT_MS)
                 .coerceIn(60_000L, 30 * 60_000L),
-            lockOnBackground = prefs[Keys.LOCK_ON_BACKGROUND] ?: true
+            lockOnBackground = prefs[Keys.LOCK_ON_BACKGROUND] ?: true,
+            themeMode = ThemeMode.fromCode(prefs[Keys.THEME_MODE])
         )
     }
 
     suspend fun setLanguage(language: AppLanguage) {
         dataStore.edit { it[Keys.LANGUAGE] = language.code }
+    }
+
+    suspend fun setThemeMode(themeMode: ThemeMode) {
+        dataStore.edit { it[Keys.THEME_MODE] = themeMode.code }
     }
 
     suspend fun setTtsEnabled(enabled: Boolean) {

@@ -2,14 +2,18 @@
     <string name="app_name">BizChefs One</string>
     <string name="brand_name">BizChefs</string>
     <string name="brand_tagline">Your AI. Your Phone. Your Entire World.</string>
+    <string name="brand_tagline_short">Manage • Grow • Succeed</string>
 
     <!-- Navigation -->
     <string name="nav_home">Home</string>
+    <string name="nav_tasks">Tasks</string>
+    <string name="nav_reports">Reports</string>
+    <string name="nav_settings">Settings</string>
+    <string name="nav_more">More</string>
     <string name="nav_assistant">AI</string>
     <string name="nav_businesses">Business</string>
     <string name="nav_comms">Comms</string>
     <string name="nav_automation">Auto</string>
-    <string name="nav_more">More</string>
 
     <!-- Auth & Onboarding -->
     <string name="auth_title">Owner Command Access</string>
@@ -22,10 +26,14 @@
     <string name="auth_unlock_subtitle">Verify your Owner passcode to access business operations and AI agents.</string>
     <string name="auth_pin_error">Invalid passcode. Check your 4–8 digit Owner PIN.</string>
     <string name="auth_cloud_notice">Local Vault Active • Firebase Cloud Auth &amp; Gemini AI Logic not yet enabled</string>
+    <string name="auth_vault_kdf_note">Local device vault (PBKDF2-HMAC-SHA256 + AndroidKeyStore). Not a replacement for server-verified cloud identity.</string>
     <string name="auth_sign_out">Lock &amp; End Session</string>
 
     <!-- Home Dashboard -->
     <string name="home_welcome_prefix">Executive Briefing</string>
+    <string name="home_welcome_chef">Welcome back, Chef!</string>
+    <string name="home_welcome_named">Welcome back, %1$s!</string>
+    <string name="home_welcome_overview_subtitle">Here\'s your business overview</string>
     <string name="home_all_businesses">All Businesses</string>
     <string name="home_ai_shortcut_title">Personal AI Operator</string>
     <string name="home_ai_shortcut_desc">Dispatch cross-business tasks, briefings, or approvals</string>
@@ -47,12 +55,47 @@
     <string name="home_kpi_agents">Active Agents</string>
     <string name="home_kpi_tasks">Open Tasks</string>
     <string name="home_kpi_approvals">Approvals</string>
+    <string name="home_kpi_revenue">Total Revenue</string>
+    <string name="home_kpi_tasks_done">%1$d completed</string>
+    <string name="home_kpi_tasks_total">%1$d total</string>
+    <string name="home_kpi_entries_count">%1$d verified entries</string>
+    <string name="home_kpi_no_entries">No ledger entries</string>
+    <string name="home_kpi_agents_count">%1$d active AI agents</string>
+    <string name="home_kpi_approvals_pending">Action needed</string>
+    <string name="home_kpi_approvals_clear">All clear</string>
+    <string name="home_chart_empty_hint">No verified revenue records for this period yet.</string>
+    <string name="home_chart_verified_caption">Owner-verified ledger entries (%1$s). Live bank sync not connected.</string>
+    <string name="period_this_week">This Week</string>
+    <string name="period_this_month">This Month</string>
+    <string name="period_all_time">All Time</string>
+    <string name="quick_view_tasks">View Tasks</string>
+    <string name="quick_view_reports">View Reports</string>
+    <string name="quick_support">Support</string>
+    <string name="common_view_all">View All</string>
     <string name="action_new_business">New Business</string>
     <string name="action_new_task">New Task</string>
     <string name="action_new_agent">New Agent</string>
     <string name="action_new_automation">Automation</string>
     <string name="action_approve">Approve</string>
     <string name="action_reject">Reject</string>
+
+    <!-- Tasks & Operations -->
+    <string name="tasks_screen_title">Tasks &amp; Approvals</string>
+    <string name="tasks_screen_subtitle">Track daily execution and owner-gated AI requests</string>
+    <string name="tasks_tab_active">Active</string>
+    <string name="tasks_tab_approvals">Approvals</string>
+    <string name="tasks_tab_completed">Completed</string>
+    <string name="tasks_empty_completed">No completed tasks recorded yet.</string>
+
+    <!-- Reports -->
+    <string name="reports_title">Financial Reports</string>
+    <string name="reports_subtitle">Owner-verified ledger analytics across active businesses</string>
+    <string name="reports_ledger_totals">Currency Ledger Summary</string>
+    <string name="reports_verified_currency">Verified Ledger (%1$s)</string>
+    <string name="reports_revenue_label">Recorded Revenue &amp; Invoices</string>
+    <string name="reports_expense_label">Recorded Expenses</string>
+    <string name="reports_net_label">Net Balance</string>
+    <string name="reports_recent_entries">Recent Ledger Entries</string>
 
     <!-- AI Assistant -->
     <string name="assistant_title">Central AI Operator</string>
@@ -96,7 +139,7 @@
     <string name="biz_tab_team">Team</string>
     <string name="biz_tab_activity">History</string>
     <string name="biz_add_member">Add Member</string>
-    <string name="biz_add_record">Log Financial Entry</string>
+    <string name="biz_add_record">Log Entry</string>
     <string name="biz_empty_ledger">No verified financial entries recorded for this business. Live bank or accounting integrations are not yet connected.</string>
     <string name="biz_empty_team">Only the Owner has access to this company workspace.</string>
 
@@ -140,7 +183,21 @@
     <string name="auto_empty_failures">No automation failures recorded.</string>
     <string name="auto_run_dry">Validate &amp; Queue</string>
 
-    <!-- More / Security / Settings -->
+    <!-- Settings & More & Support -->
+    <string name="settings_subtitle">Theme appearance, localization, and vault lock controls</string>
+    <string name="settings_theme_label">Appearance</string>
+    <string name="settings_theme_desc">Choose Light Mode, Dark Mode, or match your device</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="settings_security_policy">Session Lock Policy</string>
+    <string name="settings_lock_background">Lock on App Background</string>
+    <string name="settings_lock_background_desc">Automatically locks vault when leaving BizChefs One</string>
+    <string name="settings_inactivity_lock">Inactivity Auto-Lock</string>
+    <string name="settings_mic_label">Microphone (Voice Input)</string>
+    <string name="settings_cloud_label">Cloud Sync &amp; External AI</string>
+    <string name="more_hub_title">Workspace Hub</string>
+    <string name="more_hub_subtitle">AI operators, isolated businesses, communications, and automation</string>
     <string name="more_title">System &amp; Security</string>
     <string name="more_profile">Owner Profile &amp; Session</string>
     <string name="more_language">Language / اللغة</string>
@@ -148,6 +205,10 @@
     <string name="more_agents_hub">AI Employee Directory</string>
     <string name="more_audit_log">Security Audit Trail</string>
     <string name="more_architecture">Architecture &amp; Integrations</string>
+    <string name="support_title">Support &amp; Architecture</string>
+    <string name="support_subtitle">Local-first security integrity and capability diagnostics</string>
+    <string name="support_diagnostics">System Diagnostics</string>
+    <string name="support_architecture_body">• Persistence: Encrypted Room SQLite workspace with non-destructive migrations + AndroidKeyStore AES-GCM sealed owner vault\n• AI Layer: Local operator engine; connect Firebase AI Logic in AI Studio for live Gemini calls\n• Data Isolation: Strict owner &amp; per-business boundaries with append-only audit trail\n• Voice &amp; Handoff: Android SpeechRecognizer, TextToSpeech (EN / AR), and native app intents</string>
     <string name="common_save">Save</string>
     <string name="common_cancel">Cancel</string>
     <string name="common_delete">Delete</string>

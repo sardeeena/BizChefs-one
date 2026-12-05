@@ -2,14 +2,18 @@
     <string name="app_name">BizChefs One</string>
     <string name="brand_name">بيز شيفس</string>
     <string name="brand_tagline">ذكاؤك الاصطناعي. هاتفك. عالمك بالكامل.</string>
+    <string name="brand_tagline_short">أدِر • نمِّ • انجح</string>
 
     <!-- Navigation -->
     <string name="nav_home">الرئيسية</string>
+    <string name="nav_tasks">المهام</string>
+    <string name="nav_reports">التقارير</string>
+    <string name="nav_settings">الإعدادات</string>
+    <string name="nav_more">المزيد</string>
     <string name="nav_assistant">المساعد</string>
     <string name="nav_businesses">الأعمال</string>
     <string name="nav_comms">التواصل</string>
     <string name="nav_automation">الأتمتة</string>
-    <string name="nav_more">المزيد</string>
 
     <!-- Auth & Onboarding -->
     <string name="auth_title">دخول المالك التنفيذي</string>
@@ -22,10 +26,14 @@
     <string name="auth_unlock_subtitle">تحقق من رمز المالك للوصول إلى عمليات الشركات ووكلاء الذكاء الاصطناعي.</string>
     <string name="auth_pin_error">رمز غير صحيح. تأكد من رمز المالك المكون من 4–8 أرقام.</string>
     <string name="auth_cloud_notice">الخزنة المحلية نشطة • لم يتم تفعيل Firebase السحابي بعد</string>
+    <string name="auth_vault_kdf_note">خزنة جهاز محلية (PBKDF2-HMAC-SHA256 + AndroidKeyStore). ليست بديلاً عن الهوية السحابية الموثقة بالخادم.</string>
     <string name="auth_sign_out">قفل وإنهاء الجلسة</string>
 
     <!-- Home Dashboard -->
     <string name="home_welcome_prefix">الموجز التنفيذي</string>
+    <string name="home_welcome_chef">مرحباً بعودتك، شيف!</string>
+    <string name="home_welcome_named">مرحباً بعودتك، %1$s!</string>
+    <string name="home_welcome_overview_subtitle">إليك نظرة عامة على أعمالك</string>
     <string name="home_all_businesses">جميع الشركات</string>
     <string name="home_ai_shortcut_title">المشغل الشخصي للذكاء الاصطناعي</string>
     <string name="home_ai_shortcut_desc">تنفيذ المهام والموجزات والموافقات عبر الشركات</string>
@@ -47,12 +55,47 @@
     <string name="home_kpi_agents">الوكلاء النشطون</string>
     <string name="home_kpi_tasks">المهام المفتوحة</string>
     <string name="home_kpi_approvals">الموافقات</string>
+    <string name="home_kpi_revenue">إجمالي الإيرادات</string>
+    <string name="home_kpi_tasks_done">%1$d مكتملة</string>
+    <string name="home_kpi_tasks_total">%1$d إجمالي</string>
+    <string name="home_kpi_entries_count">%1$d قيود موثقة</string>
+    <string name="home_kpi_no_entries">لا توجد قيود مالية</string>
+    <string name="home_kpi_agents_count">%1$d وكلاء نشطون</string>
+    <string name="home_kpi_approvals_pending">يتطلب إجراء</string>
+    <string name="home_kpi_approvals_clear">لا توجد معلقات</string>
+    <string name="home_chart_empty_hint">لا توجد سجلات إيرادات موثقة لهذه الفترة بعد.</string>
+    <string name="home_chart_verified_caption">قيود دفتر موثقة من المالك (%1$s). المزامنة البنكية غير متصلة.</string>
+    <string name="period_this_week">هذا الأسبوع</string>
+    <string name="period_this_month">هذا الشهر</string>
+    <string name="period_all_time">كل الأوقات</string>
+    <string name="quick_view_tasks">عرض المهام</string>
+    <string name="quick_view_reports">عرض التقارير</string>
+    <string name="quick_support">الدعم</string>
+    <string name="common_view_all">عرض الكل</string>
     <string name="action_new_business">شركة جديدة</string>
     <string name="action_new_task">مهمة جديدة</string>
     <string name="action_new_agent">وكيل جديد</string>
     <string name="action_new_automation">أتمتة</string>
     <string name="action_approve">موافقة</string>
     <string name="action_reject">رفض</string>
+
+    <!-- Tasks & Operations -->
+    <string name="tasks_screen_title">المهام والموافقات</string>
+    <string name="tasks_screen_subtitle">متابعة التنفيذ اليومي وطلبات الموافقة</string>
+    <string name="tasks_tab_active">النشطة</string>
+    <string name="tasks_tab_approvals">الموافقات</string>
+    <string name="tasks_tab_completed">المكتملة</string>
+    <string name="tasks_empty_completed">لا توجد مهام مكتملة بعد.</string>
+
+    <!-- Reports -->
+    <string name="reports_title">التقارير المالية</string>
+    <string name="reports_subtitle">تحليلات الدفتر المالي الموثق عبر شركاتك</string>
+    <string name="reports_ledger_totals">ملخص العملات والدفاتر</string>
+    <string name="reports_verified_currency">دفتر موثق (%1$s)</string>
+    <string name="reports_revenue_label">الإيرادات والفواتير المسجلة</string>
+    <string name="reports_expense_label">المصروفات المسجلة</string>
+    <string name="reports_net_label">صافي الرصيد</string>
+    <string name="reports_recent_entries">أحدث القيود المالية</string>
 
     <!-- AI Assistant -->
     <string name="assistant_title">المشغل المركزي للذكاء الاصطناعي</string>
@@ -96,7 +139,7 @@
     <string name="biz_tab_team">الفريق</string>
     <string name="biz_tab_activity">السجل</string>
     <string name="biz_add_member">إضافة عضو</string>
-    <string name="biz_add_record">تسجيل قيد مالي</string>
+    <string name="biz_add_record">تسجيل قيد</string>
     <string name="biz_empty_ledger">لا توجد قيود مالية موثقة لهذه الشركة. لم يتم ربط حسابات بنكية أو محاسبية حية بعد.</string>
     <string name="biz_empty_team">المالك فقط لديه صلاحية الوصول لمساحة هذه الشركة.</string>
 
@@ -140,7 +183,21 @@
     <string name="auto_empty_failures">لم يتم تسجيل أي إخفاقات للأتمتة.</string>
     <string name="auto_run_dry">تحقق وجدولة</string>
 
-    <!-- More / Security / Settings -->
+    <!-- Settings & More & Support -->
+    <string name="settings_subtitle">المظهر واللغة وإعدادات قفل الخزنة الأمنية</string>
+    <string name="settings_theme_label">المظهر</string>
+    <string name="settings_theme_desc">اختر الوضع الفاتح أو الداكن أو اتبع إعدادات النظام</string>
+    <string name="theme_system">النظام</string>
+    <string name="theme_light">فاتح</string>
+    <string name="theme_dark">داكن</string>
+    <string name="settings_security_policy">سياسة قفل الجلسة</string>
+    <string name="settings_lock_background">القفل عند الخروج للخلفية</string>
+    <string name="settings_lock_background_desc">يقفل الخزنة تلقائياً عند مغادرة BizChefs One</string>
+    <string name="settings_inactivity_lock">القفل التلقائي عند الخمول</string>
+    <string name="settings_mic_label">الميكروفون (الإدخال الصوتي)</string>
+    <string name="settings_cloud_label">المزامنة السحابية والذكاء الخارجي</string>
+    <string name="more_hub_title">مركز مساحة العمل</string>
+    <string name="more_hub_subtitle">مشغلو الذكاء والشركات المعزولة والتواصل والأتمتة</string>
     <string name="more_title">النظام والأمان</string>
     <string name="more_profile">ملف المالك والجلسة</string>
     <string name="more_language">اللغة / Language</string>
@@ -148,6 +205,10 @@
     <string name="more_agents_hub">دليل موظفي الذكاء الاصطناعي</string>
     <string name="more_audit_log">سجل التدقيق الأمني</string>
     <string name="more_architecture">البنية والتكاملات</string>
+    <string name="support_title">الدعم والبنية التقنية</string>
+    <string name="support_subtitle">سلامة الأمان المحلي وتشخيص القدرات</string>
+    <string name="support_diagnostics">تشخيص النظام</string>
+    <string name="support_architecture_body">• التخزين: قاعدة بيانات Room SQLite مشفرة مع ترقيات غير مدمرة + خزنة مالك محمية بـ AndroidKeyStore AES-GCM\n• طبقة الذكاء: محرك تشغيل محلي؛ يمكنك تفعيل Firebase AI Logic للاتصال المباشر بـ Gemini\n• عزل البيانات: حدود صارمة بين الشركات وسجل تدقيق إلحاقي\n• الصوت والتكامل: دعم الإملاء والنطق بالعربية والإنجليزية وروابط التطبيقات الأصلية</string>
     <string name="common_save">حفظ</string>
     <string name="common_cancel">إلغاء</string>
     <string name="common_delete">حذف</string>

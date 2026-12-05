@@ -122,7 +122,8 @@ class VaultPreferences(
             failedAttempts = lockout.failedAttempts,
             lockoutUntilEpochMs = lockout.lockoutUntilEpochMs,
             inactivityTimeoutMs = ui.inactivityTimeoutMs,
-            lockOnBackground = ui.lockOnBackground
+            lockOnBackground = ui.lockOnBackground,
+            themeMode = ui.themeMode
         )
     }
 

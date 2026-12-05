@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -23,7 +24,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.domain.model.*
 import com.example.ui.components.*
-import com.example.ui.theme.*
+import com.example.ui.theme.BrandGold
+import com.example.ui.theme.BrandGoldInk
+import com.example.ui.theme.bizChefs
 import com.example.ui.viewmodel.DashboardUiState
 import com.example.ui.viewmodel.MainViewModel
 
@@ -31,8 +34,10 @@ import com.example.ui.viewmodel.MainViewModel
 fun BusinessesScreen(
     state: DashboardUiState,
     viewModel: MainViewModel,
-    onOpenAgentsHub: () -> Unit
+    onOpenAgentsHub: () -> Unit,
+    onBack: (() -> Unit)? = null
 ) {
+    val palette = MaterialTheme.bizChefs
     var activeBusinessId by remember { mutableStateOf<String?>(null) }
     var showCreateBusiness by remember { mutableStateOf(false) }
 
@@ -47,10 +52,13 @@ fun BusinessesScreen(
             onBack = { activeBusinessId = null }
         )
     } else {
+        if (onBack != null) {
+            BackHandler(onBack = onBack)
+        }
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background),
+                .background(palette.background),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -60,24 +68,41 @@ fun BusinessesScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.biz_title),
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = SoftIvory
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        StatusPill(
-                            label = stringResource(R.string.biz_isolation_badge),
-                            color = EmeraldSuccess,
-                            containerColor = EmeraldContainer
-                        )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        if (onBack != null) {
+                            IconButton(
+                                onClick = onBack,
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Outlined.ArrowBack,
+                                    contentDescription = "Back",
+                                    tint = palette.gold
+                                )
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.biz_title),
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = palette.textPrimary
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            StatusPill(
+                                label = stringResource(R.string.biz_isolation_badge),
+                                color = palette.emerald,
+                                containerColor = palette.emeraldContainer
+                            )
+                        }
                     }
                     Button(
                         onClick = { showCreateBusiness = true },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = ChampagneGold,
-                            contentColor = ObsidianBlack
+                            containerColor = BrandGold,
+                            contentColor = BrandGoldInk
                         ),
                         modifier = Modifier
                             .testTag("biz_create_btn")
@@ -116,18 +141,18 @@ fun BusinessesScreen(
                                 Text(
                                     text = biz.name,
                                     style = MaterialTheme.typography.titleLarge,
-                                    color = SoftIvory
+                                    color = palette.textPrimary
                                 )
                                 Text(
                                     text = "${biz.industry} • ${biz.currency}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = ChampagneGold
+                                    color = palette.gold
                                 )
                             }
                             StatusPill(
                                 label = "ISOLATED",
-                                color = EmeraldSuccess,
-                                containerColor = EmeraldContainer
+                                color = palette.emerald,
+                                containerColor = palette.emeraldContainer
                             )
                         }
                         if (biz.description.isNotBlank()) {
@@ -135,15 +160,23 @@ fun BusinessesScreen(
                             Text(
                                 text = biz.description,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = SilverText,
+                                color = palette.textSecondary,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            Text("AI Employees: $agentCount", style = MaterialTheme.typography.labelMedium, color = SilverText)
-                            Text("Open Tasks: $openTaskCount", style = MaterialTheme.typography.labelMedium, color = SilverText)
+                            Text(
+                                "AI Employees: $agentCount",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.textSecondary
+                            )
+                            Text(
+                                "Open Tasks: $openTaskCount",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.textSecondary
+                            )
                         }
                     }
                 }
@@ -157,9 +190,9 @@ fun BusinessesScreen(
                         .fillMaxWidth()
                         .minimumInteractiveComponentSize()
                 ) {
-                    Icon(Icons.Outlined.SmartToy, contentDescription = null, tint = ChampagneGold)
+                    Icon(Icons.Outlined.SmartToy, contentDescription = null, tint = palette.gold)
                     Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.more_agents_hub), color = ChampagneGold)
+                    Text(stringResource(R.string.more_agents_hub), color = palette.gold)
                 }
             }
         }
@@ -183,6 +216,7 @@ private fun BusinessDetailWorkspace(
     viewModel: MainViewModel,
     onBack: () -> Unit
 ) {
+    val palette = MaterialTheme.bizChefs
     var selectedTab by remember { mutableIntStateOf(0) }
     var showAddTask by remember { mutableStateOf(false) }
     var showAddMember by remember { mutableStateOf(false) }
@@ -207,7 +241,7 @@ private fun BusinessDetailWorkspace(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(palette.background)
     ) {
         Row(
             modifier = Modifier
@@ -216,23 +250,23 @@ private fun BusinessDetailWorkspace(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack, modifier = Modifier.minimumInteractiveComponentSize()) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = ChampagneGold)
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = palette.gold)
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text(business.name, style = MaterialTheme.typography.titleLarge, color = SoftIvory)
-                Text("${business.industry} • ${business.currency}", style = MaterialTheme.typography.bodySmall, color = ChampagneGold)
+                Text(business.name, style = MaterialTheme.typography.titleLarge, color = palette.textPrimary)
+                Text("${business.industry} • ${business.currency}", style = MaterialTheme.typography.bodySmall, color = palette.gold)
             }
             StatusPill(
                 label = "DATA ISOLATED",
-                color = EmeraldSuccess,
-                containerColor = EmeraldContainer
+                color = palette.emerald,
+                containerColor = palette.emeraldContainer
             )
         }
 
         ScrollableTabRow(
             selectedTabIndex = selectedTab,
-            containerColor = CharcoalDeep,
-            contentColor = ChampagneGold,
+            containerColor = palette.card,
+            contentColor = palette.gold,
             edgePadding = 12.dp
         ) {
             tabs.forEachIndexed { idx, label ->
@@ -253,18 +287,18 @@ private fun BusinessDetailWorkspace(
                 0 -> {
                     item {
                         LuxuryCard(highlighted = true) {
-                            Text("Operational Mandate", style = MaterialTheme.typography.titleSmall, color = ChampagneGold)
+                            Text("Operational Mandate", style = MaterialTheme.typography.titleSmall, color = palette.gold)
                             Spacer(Modifier.height(6.dp))
                             Text(
                                 text = business.description.ifBlank { "No mandate written yet." },
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = SoftIvory
+                                color = palette.textPrimary
                             )
                             Spacer(Modifier.height(10.dp))
                             Text(
                                 text = "Boundary Policy: Agents and staff inside '${business.name}' cannot access records from other companies. Financial & audit history are protected against cascading deletion.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = SilverText
+                                color = palette.textSecondary
                             )
                             Spacer(Modifier.height(12.dp))
                             OutlinedButton(
@@ -274,7 +308,7 @@ private fun BusinessDetailWorkspace(
                                 },
                                 modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
-                                Text("Deactivate Workspace", color = CrimsonError)
+                                Text("Deactivate Workspace", color = palette.crimson)
                             }
                         }
                     }
@@ -296,8 +330,8 @@ private fun BusinessDetailWorkspace(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(agent.name, style = MaterialTheme.typography.titleMedium, color = SoftIvory)
-                                        Text(agent.role.labelEn, style = MaterialTheme.typography.bodySmall, color = ChampagneGold)
+                                        Text(agent.name, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                                        Text(agent.role.labelEn, style = MaterialTheme.typography.bodySmall, color = palette.gold)
                                     }
                                     Switch(
                                         checked = agent.status == AgentStatus.ACTIVE,
@@ -312,7 +346,7 @@ private fun BusinessDetailWorkspace(
                     item {
                         Button(
                             onClick = { showAddTask = true },
-                            colors = ButtonDefaults.buttonColors(containerColor = ChampagneGold, contentColor = ObsidianBlack),
+                            colors = ButtonDefaults.buttonColors(containerColor = BrandGold, contentColor = BrandGoldInk),
                             modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
                             Text(stringResource(R.string.action_new_task))
@@ -329,10 +363,10 @@ private fun BusinessDetailWorkspace(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(task.title, style = MaterialTheme.typography.titleMedium, color = SoftIvory)
-                                        Text(task.notes.ifBlank { task.priority.name }, style = MaterialTheme.typography.bodySmall, color = MutedSlate)
+                                        Text(task.title, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                                        Text(task.notes.ifBlank { task.priority.name }, style = MaterialTheme.typography.bodySmall, color = palette.textMuted)
                                     }
-                                    StatusPill(label = task.status.name, color = ChampagneGold, containerColor = GoldContainerDark)
+                                    StatusPill(label = task.status.name, color = palette.gold, containerColor = palette.goldContainer)
                                 }
                             }
                         }
@@ -342,7 +376,7 @@ private fun BusinessDetailWorkspace(
                     item {
                         Button(
                             onClick = { showAddRecord = true },
-                            colors = ButtonDefaults.buttonColors(containerColor = ChampagneGold, contentColor = ObsidianBlack),
+                            colors = ButtonDefaults.buttonColors(containerColor = BrandGold, contentColor = BrandGoldInk),
                             modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
                             Text(stringResource(R.string.biz_add_record))
@@ -358,13 +392,13 @@ private fun BusinessDetailWorkspace(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(rec.title, style = MaterialTheme.typography.titleMedium, color = SoftIvory)
-                                        Text("${rec.entryType.name} • ${rec.verifiedSource}", style = MaterialTheme.typography.bodySmall, color = MutedSlate)
+                                        Text(rec.title, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                                        Text("${rec.entryType.name} • ${rec.verifiedSource}", style = MaterialTheme.typography.bodySmall, color = palette.textMuted)
                                     }
                                     Text(
                                         text = formatCurrencyCents(rec.amountCents, rec.currency),
                                         style = MaterialTheme.typography.titleMedium,
-                                        color = if (rec.entryType == LedgerEntryType.EXPENSE) CrimsonError else EmeraldSuccess
+                                        color = if (rec.entryType == LedgerEntryType.EXPENSE) palette.crimson else palette.emerald
                                     )
                                 }
                             }
@@ -375,7 +409,7 @@ private fun BusinessDetailWorkspace(
                     item {
                         Button(
                             onClick = { showAddMember = true },
-                            colors = ButtonDefaults.buttonColors(containerColor = ChampagneGold, contentColor = ObsidianBlack),
+                            colors = ButtonDefaults.buttonColors(containerColor = BrandGold, contentColor = BrandGoldInk),
                             modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
                             Text(stringResource(R.string.biz_add_member))
@@ -386,8 +420,8 @@ private fun BusinessDetailWorkspace(
                     } else {
                         items(members, key = { it.id }) { mem ->
                             LuxuryCard {
-                                Text(mem.fullName, style = MaterialTheme.typography.titleMedium, color = SoftIvory)
-                                Text("${mem.role.titleEn} • ${mem.email.ifBlank { "Local Profile" }}", style = MaterialTheme.typography.bodySmall, color = ChampagneGold)
+                                Text(mem.fullName, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                                Text("${mem.role.titleEn} • ${mem.email.ifBlank { "Local Profile" }}", style = MaterialTheme.typography.bodySmall, color = palette.gold)
                             }
                         }
                     }
@@ -398,9 +432,9 @@ private fun BusinessDetailWorkspace(
                     } else {
                         items(bizAudits, key = { it.id }) { ev ->
                             LuxuryCard {
-                                Text(ev.action, style = MaterialTheme.typography.labelLarge, color = ChampagneGold)
-                                Text(ev.details, style = MaterialTheme.typography.bodySmall, color = SoftIvory)
-                                Text(formatTimestamp(ev.timestamp), style = MaterialTheme.typography.labelSmall, color = MutedSlate)
+                                Text(ev.action, style = MaterialTheme.typography.labelLarge, color = palette.gold)
+                                Text(ev.details, style = MaterialTheme.typography.bodySmall, color = palette.textPrimary)
+                                Text(formatTimestamp(ev.timestamp), style = MaterialTheme.typography.labelSmall, color = palette.textMuted)
                             }
                         }
                     }
@@ -448,6 +482,7 @@ fun CreateBusinessDialog(
     onDismiss: () -> Unit,
     onConfirm: (String, String, String, String) -> Unit
 ) {
+    val palette = MaterialTheme.bizChefs
     var name by remember { mutableStateOf("") }
     var industry by remember { mutableStateOf("") }
     var currency by remember { mutableStateOf(SupportedCurrency.USD) }
@@ -456,27 +491,41 @@ fun CreateBusinessDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.biz_add)) },
+        containerColor = palette.card,
+        title = { Text(stringResource(R.string.biz_add), color = palette.textPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(stringResource(R.string.biz_name_hint)) }, singleLine = true)
-                OutlinedTextField(value = industry, onValueChange = { industry = it }, label = { Text(stringResource(R.string.biz_industry_hint)) }, singleLine = true)
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(stringResource(R.string.biz_name_hint)) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp)
+                )
+                OutlinedTextField(
+                    value = industry,
+                    onValueChange = { industry = it },
+                    label = { Text(stringResource(R.string.biz_industry_hint)) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp)
+                )
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(stringResource(R.string.biz_currency_hint), style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.biz_currency_hint), style = MaterialTheme.typography.labelMedium, color = palette.gold)
                     Box {
                         OutlinedButton(
                             onClick = { currencyMenuExpanded = true },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("${currency.code} (${currency.symbol})")
+                            Text("${currency.code} (${currency.symbol})", color = palette.textPrimary)
                         }
                         DropdownMenu(
                             expanded = currencyMenuExpanded,
-                            onDismissRequest = { currencyMenuExpanded = false }
+                            onDismissRequest = { currencyMenuExpanded = false },
+                            containerColor = palette.card
                         ) {
                             SupportedCurrency.entries.forEach { option ->
                                 DropdownMenuItem(
-                                    text = { Text("${option.code} (${option.symbol})") },
+                                    text = { Text("${option.code} (${option.symbol})", color = palette.textPrimary) },
                                     onClick = {
                                         currency = option
                                         currencyMenuExpanded = false
@@ -486,11 +535,19 @@ fun CreateBusinessDialog(
                         }
                     }
                 }
-                OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text(stringResource(R.string.biz_desc_hint)) })
+                OutlinedTextField(
+                    value = desc,
+                    onValueChange = { desc = it },
+                    label = { Text(stringResource(R.string.biz_desc_hint)) },
+                    shape = RoundedCornerShape(12.dp)
+                )
             }
         },
         confirmButton = {
-            Button(onClick = { if (name.isNotBlank()) onConfirm(name, industry, currency.code, desc) }) {
+            Button(
+                onClick = { if (name.isNotBlank()) onConfirm(name, industry, currency.code, desc) },
+                colors = ButtonDefaults.buttonColors(containerColor = BrandGold, contentColor = BrandGoldInk)
+            ) {
                 Text(stringResource(R.string.common_save))
             }
         },
@@ -507,6 +564,7 @@ fun CreateTaskDialog(
     onDismiss: () -> Unit,
     onConfirm: (String?, String, String, TaskPriority) -> Unit
 ) {
+    val palette = MaterialTheme.bizChefs
     var title by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
     var selectedBizId by remember { mutableStateOf(initialBusinessId) }
@@ -514,13 +572,25 @@ fun CreateTaskDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.action_new_task)) },
+        containerColor = palette.card,
+        title = { Text(stringResource(R.string.action_new_task), color = palette.textPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Task Title") }, singleLine = true)
-                OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Operational Notes") })
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Task Title") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp)
+                )
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = { Text("Operational Notes") },
+                    shape = RoundedCornerShape(12.dp)
+                )
                 if (businesses.isNotEmpty()) {
-                    Text("Scope", style = MaterialTheme.typography.labelMedium, color = ChampagneGold)
+                    Text("Scope", style = MaterialTheme.typography.labelMedium, color = palette.gold)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         item {
                             FilterChip(
@@ -550,7 +620,10 @@ fun CreateTaskDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { if (title.isNotBlank()) onConfirm(selectedBizId, title, notes, priority) }) {
+            Button(
+                onClick = { if (title.isNotBlank()) onConfirm(selectedBizId, title, notes, priority) },
+                colors = ButtonDefaults.buttonColors(containerColor = BrandGold, contentColor = BrandGoldInk)
+            ) {
                 Text(stringResource(R.string.common_save))
             }
         },
@@ -565,6 +638,7 @@ private fun AddMemberDialog(
     onDismiss: () -> Unit,
     onConfirm: (String, String, UserRole, Boolean) -> Unit
 ) {
+    val palette = MaterialTheme.bizChefs
     var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var role by remember { mutableStateOf(UserRole.OPERATOR) }
@@ -572,7 +646,8 @@ private fun AddMemberDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.biz_add_member)) },
+        containerColor = palette.card,
+        title = { Text(stringResource(R.string.biz_add_member), color = palette.textPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Full Name") }, singleLine = true)
@@ -584,12 +659,15 @@ private fun AddMemberDialog(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = canApprove, onCheckedChange = { canApprove = it })
-                    Text("Can approve business actions", style = MaterialTheme.typography.bodySmall)
+                    Text("Can approve business actions", style = MaterialTheme.typography.bodySmall, color = palette.textPrimary)
                 }
             }
         },
         confirmButton = {
-            Button(onClick = { if (name.isNotBlank()) onConfirm(name, email, role, canApprove) }) {
+            Button(
+                onClick = { if (name.isNotBlank()) onConfirm(name, email, role, canApprove) },
+                colors = ButtonDefaults.buttonColors(containerColor = BrandGold, contentColor = BrandGoldInk)
+            ) {
                 Text(stringResource(R.string.common_save))
             }
         },
@@ -600,22 +678,27 @@ private fun AddMemberDialog(
 }
 
 @Composable
-private fun AddFinancialRecordDialog(
+fun AddFinancialRecordDialog(
     currency: String,
     onDismiss: () -> Unit,
     onConfirm: (LedgerEntryType, String, String) -> Unit
 ) {
+    val palette = MaterialTheme.bizChefs
+    val creatableTypes = remember {
+        listOf(LedgerEntryType.REVENUE, LedgerEntryType.EXPENSE, LedgerEntryType.INVOICE)
+    }
     var entryType by remember { mutableStateOf(LedgerEntryType.REVENUE) }
     var title by remember { mutableStateOf("") }
     var amount by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.biz_add_record)) },
+        containerColor = palette.card,
+        title = { Text(stringResource(R.string.biz_add_record), color = palette.textPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    LedgerEntryType.entries.forEach { t ->
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(creatableTypes) { t ->
                         FilterChip(selected = entryType == t, onClick = { entryType = t }, label = { Text(t.name) })
                     }
                 }
@@ -630,7 +713,10 @@ private fun AddFinancialRecordDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { if (title.isNotBlank() && amount.isNotBlank()) onConfirm(entryType, title, amount) }) {
+            Button(
+                onClick = { if (title.isNotBlank() && amount.isNotBlank()) onConfirm(entryType, title, amount) },
+                colors = ButtonDefaults.buttonColors(containerColor = BrandGold, contentColor = BrandGoldInk)
+            ) {
                 Text(stringResource(R.string.common_save))
             }
         },

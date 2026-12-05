@@ -1,11 +1,10 @@
 package com.example.ui.screens
 
-import android.Manifest
-import android.content.pm.PackageManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.*
@@ -13,205 +12,126 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import com.example.R
-import com.example.domain.model.AppLanguage
-import com.example.ui.components.*
-import com.example.ui.theme.*
+import com.example.ui.components.LuxuryCard
+import com.example.ui.components.StatusPill
+import com.example.ui.components.formatTimestamp
+import com.example.ui.theme.bizChefs
 import com.example.ui.viewmodel.DashboardUiState
 
 @Composable
 fun MoreScreen(
     state: DashboardUiState,
+    onOpenAssistant: () -> Unit,
+    onOpenBusinesses: () -> Unit,
     onOpenAgents: () -> Unit,
-    onSetLanguage: (AppLanguage) -> Unit,
-    onSetInactivityTimeout: (Long) -> Unit,
-    onSetLockOnBackground: (Boolean) -> Unit,
+    onOpenComms: () -> Unit,
+    onOpenAutomation: () -> Unit,
+    onOpenSupport: () -> Unit,
     onLockSession: () -> Unit
 ) {
-    val context = LocalContext.current
-    val micGranted = ContextCompat.checkSelfPermission(
-        context,
-        Manifest.permission.RECORD_AUDIO
-    ) == PackageManager.PERMISSION_GRANTED
+    val palette = MaterialTheme.bizChefs
     var showAuditTrail by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(palette.background),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
             Text(
-                text = stringResource(R.string.more_title),
+                text = stringResource(R.string.more_hub_title),
                 style = MaterialTheme.typography.headlineSmall,
-                color = SoftIvory
+                color = palette.textPrimary
+            )
+            Text(
+                text = stringResource(R.string.more_hub_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.textSecondary
             )
         }
 
-        // Owner Profile & Session
         item {
-            LuxuryCard(highlighted = true) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.more_profile), style = MaterialTheme.typography.labelSmall, color = ChampagneGold)
-                        Spacer(Modifier.height(4.dp))
-                        Text(state.session.ownerName, style = MaterialTheme.typography.titleLarge, color = SoftIvory)
-                        if (state.session.ownerEmail.isNotBlank()) {
-                            Text(state.session.ownerEmail, style = MaterialTheme.typography.bodySmall, color = SilverText)
-                        }
-                    }
-                    StatusPill(label = state.session.role.titleEn, color = ChampagneGold, containerColor = GoldContainerDark)
-                }
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = "Local Vault KDF: ${state.session.authAlgorithm.ifBlank { "PBKDF2-HMAC-SHA256-v2" }}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = EmeraldSuccess
-                )
-                Spacer(Modifier.height(12.dp))
-                OutlinedButton(
-                    onClick = onLockSession,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("more_lock_session_btn")
-                        .minimumInteractiveComponentSize()
-                ) {
-                    Icon(Icons.Outlined.Lock, contentDescription = null, tint = CrimsonError)
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.auth_sign_out), color = CrimsonError)
-                }
-            }
+            MoreModuleCard(
+                title = stringResource(R.string.assistant_title),
+                subtitle = stringResource(R.string.home_ai_shortcut_desc),
+                icon = Icons.Outlined.AutoAwesome,
+                iconTint = palette.gold,
+                iconBg = palette.goldContainer,
+                onClick = onOpenAssistant,
+                testTag = "more_open_assistant"
+            )
         }
 
-        // Session Security & Auto-Lock Controls
         item {
-            LuxuryCard {
-                Text("Session Lock Policy", style = MaterialTheme.typography.titleMedium, color = SoftIvory)
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Lock on App Background", style = MaterialTheme.typography.bodyMedium, color = SilverText)
-                        Text("Automatically locks vault when leaving BizChefs One", style = MaterialTheme.typography.labelSmall, color = MutedSlate)
-                    }
-                    Switch(
-                        checked = state.session.lockOnBackground,
-                        onCheckedChange = onSetLockOnBackground
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                Text("Inactivity Auto-Lock", style = MaterialTheme.typography.bodySmall, color = SilverText)
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(60_000L to "1m", 5 * 60_000L to "5m", 15 * 60_000L to "15m").forEach { (ms, label) ->
-                        FilterChip(
-                            selected = state.session.inactivityTimeoutMs == ms,
-                            onClick = { onSetInactivityTimeout(ms) },
-                            label = { Text(label) }
-                        )
-                    }
-                }
-            }
+            MoreModuleCard(
+                title = stringResource(R.string.biz_title),
+                subtitle = "${state.businesses.size} • ${stringResource(R.string.biz_isolation_badge)}",
+                icon = Icons.Outlined.BusinessCenter,
+                iconTint = palette.cobalt,
+                iconBg = palette.cobaltContainer,
+                onClick = onOpenBusinesses,
+                testTag = "more_open_businesses"
+            )
         }
 
-        // Language & RTL Switcher
         item {
-            LuxuryCard {
-                Text(stringResource(R.string.more_language), style = MaterialTheme.typography.titleMedium, color = SoftIvory)
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    AppLanguage.entries.forEach { lang ->
-                        FilterChip(
-                            selected = state.session.language == lang,
-                            onClick = { onSetLanguage(lang) },
-                            label = { Text(lang.displayLabel) },
-                            modifier = Modifier.testTag("lang_chip_${lang.code}")
-                        )
-                    }
-                }
-            }
+            MoreModuleCard(
+                title = stringResource(R.string.more_agents_hub),
+                subtitle = "${state.agents.size} configured agents",
+                icon = Icons.Outlined.SmartToy,
+                iconTint = palette.violet,
+                iconBg = palette.violetContainer,
+                onClick = onOpenAgents,
+                testTag = "more_open_agents"
+            )
         }
 
-        // AI Employee Directory
         item {
-            LuxuryCard(onClick = onOpenAgents) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Icon(Icons.Outlined.SmartToy, contentDescription = null, tint = ChampagneGold)
-                        Column {
-                            Text(stringResource(R.string.more_agents_hub), style = MaterialTheme.typography.titleMedium, color = SoftIvory)
-                            Text("${state.agents.size} configured agents", style = MaterialTheme.typography.bodySmall, color = SilverText)
-                        }
-                    }
-                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = ChampagneGold)
-                }
-            }
+            MoreModuleCard(
+                title = stringResource(R.string.comms_title),
+                subtitle = "${state.communications.size} local communication channels",
+                icon = Icons.Outlined.Forum,
+                iconTint = palette.emerald,
+                iconBg = palette.emeraldContainer,
+                onClick = onOpenComms,
+                testTag = "more_open_comms"
+            )
         }
 
-        // Android Permissions & Capabilities
         item {
-            LuxuryCard {
-                Text(stringResource(R.string.more_permissions), style = MaterialTheme.typography.titleMedium, color = SoftIvory)
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Microphone (Voice Input)", style = MaterialTheme.typography.bodyMedium, color = SilverText)
-                    StatusPill(
-                        label = if (micGranted) "GRANTED" else "PROMPT ON USE",
-                        color = if (micGranted) EmeraldSuccess else AmberWarning,
-                        containerColor = if (micGranted) EmeraldContainer else AmberContainer
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Cloud Sync & External AI", style = MaterialTheme.typography.bodyMedium, color = SilverText)
-                    StatusPill(label = "LOCAL MODE", color = CobaltInfo, containerColor = CobaltContainer)
-                }
-            }
+            MoreModuleCard(
+                title = stringResource(R.string.auto_title),
+                subtitle = "${state.automationRules.size} rules • ${state.automationLogs.size} logs",
+                icon = Icons.Outlined.Bolt,
+                iconTint = palette.amber,
+                iconBg = palette.amberContainer,
+                onClick = onOpenAutomation,
+                testTag = "more_open_automation"
+            )
         }
 
-        // Architecture & Integrations Overview
         item {
-            LuxuryCard {
-                Text(stringResource(R.string.more_architecture), style = MaterialTheme.typography.titleMedium, color = SoftIvory)
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "• Persistence: Room SQLite v3 (14 entities; non-destructive migrations) + AndroidKeyStore AES-GCM sealed owner vault\n" +
-                        "• AI Layer: Local placeholder engine; no cloud AI provider or remote execution is connected\n" +
-                        "• Data & Isolation: Local-first storage with owner/business authorization and append-only audit history\n" +
-                        "• Voice: Android SpeechRecognizer & TextToSpeech (EN / AR); no cloud sync or server identity is configured.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = SilverText
-                )
-            }
+            MoreModuleCard(
+                title = stringResource(R.string.quick_support),
+                subtitle = stringResource(R.string.more_architecture),
+                icon = Icons.Outlined.HeadsetMic,
+                iconTint = palette.cobalt,
+                iconBg = palette.cobaltContainer,
+                onClick = onOpenSupport,
+                testTag = "more_open_support"
+            )
         }
 
-        // Security Audit Trail Toggle
+        // Security Audit Trail Expandable Card
         item {
             LuxuryCard(onClick = { showAuditTrail = !showAuditTrail }) {
                 Row(
@@ -219,18 +139,26 @@ fun MoreScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Icon(Icons.Outlined.Security, contentDescription = null, tint = ChampagneGold)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(palette.goldContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Outlined.Security, contentDescription = null, tint = palette.gold, modifier = Modifier.size(20.dp))
+                        }
                         Text(
                             text = "${stringResource(R.string.more_audit_log)} (${state.auditEvents.size})",
                             style = MaterialTheme.typography.titleMedium,
-                            color = SoftIvory
+                            color = palette.textPrimary
                         )
                     }
                     Icon(
                         imageVector = if (showAuditTrail) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
                         contentDescription = null,
-                        tint = ChampagneGold
+                        tint = palette.gold
                     )
                 }
             }
@@ -243,18 +171,80 @@ fun MoreScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(ev.action, style = MaterialTheme.typography.labelLarge, color = ChampagneGold)
+                        Text(ev.action, style = MaterialTheme.typography.labelLarge, color = palette.gold)
                         StatusPill(
                             label = ev.outcome,
-                            color = if (ev.outcome == "DENIED") CrimsonError else EmeraldSuccess,
-                            containerColor = if (ev.outcome == "DENIED") CrimsonContainer else EmeraldContainer
+                            color = if (ev.outcome == "DENIED") palette.crimson else palette.emerald,
+                            containerColor = if (ev.outcome == "DENIED") palette.crimsonContainer else palette.emeraldContainer
                         )
                     }
                     Spacer(Modifier.height(4.dp))
-                    Text(ev.details, style = MaterialTheme.typography.bodySmall, color = SoftIvory)
-                    Text("${ev.actorRole.name} • ${formatTimestamp(ev.timestamp)}", style = MaterialTheme.typography.labelSmall, color = MutedSlate)
+                    Text(ev.details, style = MaterialTheme.typography.bodySmall, color = palette.textPrimary)
+                    Text("${ev.actorRole.name} • ${formatTimestamp(ev.timestamp)}", style = MaterialTheme.typography.labelSmall, color = palette.textMuted)
                 }
             }
+        }
+
+        item {
+            Spacer(Modifier.height(4.dp))
+            OutlinedButton(
+                onClick = onLockSession,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+            ) {
+                Icon(Icons.Outlined.Lock, contentDescription = null, tint = palette.crimson)
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.auth_sign_out), color = palette.crimson)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoreModuleCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    iconTint: Color,
+    iconBg: Color,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    val palette = MaterialTheme.bizChefs
+    LuxuryCard(
+        onClick = onClick,
+        modifier = Modifier.testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(iconBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                }
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                contentDescription = null,
+                tint = palette.gold
+            )
         }
     }
 }

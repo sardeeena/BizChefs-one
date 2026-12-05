@@ -1,10 +1,13 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Message
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.*
@@ -20,7 +23,9 @@ import com.example.data.comms.AndroidCommunicationRegistry
 import com.example.domain.model.*
 import com.example.ui.components.LuxuryCard
 import com.example.ui.components.StatusPill
-import com.example.ui.theme.*
+import com.example.ui.theme.BrandGold
+import com.example.ui.theme.BrandGoldInk
+import com.example.ui.theme.bizChefs
 
 @Composable
 fun CommunicationsScreen(
@@ -29,8 +34,13 @@ fun CommunicationsScreen(
     commsRegistry: AndroidCommunicationRegistry,
     onSaveChannelConfig: (CommunicationChannel, String, Boolean) -> Unit,
     onBeforeNativeHandoff: () -> Unit = {},
-    onNativeHandoffLaunched: (CommunicationChannel) -> Unit = {}
+    onNativeHandoffLaunched: (CommunicationChannel) -> Unit = {},
+    onBack: (() -> Unit)? = null
 ) {
+    if (onBack != null) {
+        BackHandler(onBack = onBack)
+    }
+    val palette = MaterialTheme.bizChefs
     val context = LocalContext.current
     val isArabic = language == AppLanguage.ARABIC
     var editingIntegration by remember { mutableStateOf<CommunicationIntegration?>(null) }
@@ -39,34 +49,43 @@ fun CommunicationsScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(palette.background),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text(
-                text = stringResource(R.string.comms_title),
-                style = MaterialTheme.typography.headlineSmall,
-                color = SoftIvory
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = stringResource(R.string.comms_subtitle),
-                style = MaterialTheme.typography.bodyMedium,
-                color = SilverText
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (onBack != null) {
+                    IconButton(onClick = onBack, modifier = Modifier.minimumInteractiveComponentSize()) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = palette.gold)
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.comms_title),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = palette.textPrimary
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.comms_subtitle),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.textSecondary
+                    )
+                }
+            }
             handoffError?.let { err ->
                 Spacer(Modifier.height(8.dp))
-                Text(err, style = MaterialTheme.typography.bodySmall, color = CrimsonError)
+                Text(err, style = MaterialTheme.typography.bodySmall, color = palette.crimson)
             }
         }
 
         items(integrations, key = { it.channel.name }) { item ->
             val (statusText, statusColor, statusBg) = when (item.status) {
-                IntegrationStatus.CONNECTED -> Triple(stringResource(R.string.comms_status_connected), EmeraldSuccess, EmeraldContainer)
-                IntegrationStatus.NOT_CONNECTED -> Triple(stringResource(R.string.comms_status_not_connected), MutedSlate, CharcoalElevated)
-                IntegrationStatus.PERMISSION_REQUIRED -> Triple(stringResource(R.string.comms_status_permission), AmberWarning, AmberContainer)
-                IntegrationStatus.NOT_YET_IMPLEMENTED -> Triple(stringResource(R.string.comms_status_unimplemented), CobaltInfo, CobaltContainer)
+                IntegrationStatus.CONNECTED -> Triple(stringResource(R.string.comms_status_connected), palette.emerald, palette.emeraldContainer)
+                IntegrationStatus.NOT_CONNECTED -> Triple(stringResource(R.string.comms_status_not_connected), palette.textMuted, palette.elevated)
+                IntegrationStatus.PERMISSION_REQUIRED -> Triple(stringResource(R.string.comms_status_permission), palette.amber, palette.amberContainer)
+                IntegrationStatus.NOT_YET_IMPLEMENTED -> Triple(stringResource(R.string.comms_status_unimplemented), palette.cobalt, palette.cobaltContainer)
             }
             val icon = when (item.channel) {
                 CommunicationChannel.WHATSAPP -> Icons.Outlined.Chat
@@ -88,17 +107,17 @@ fun CommunicationsScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(icon, contentDescription = null, tint = ChampagneGold)
+                        Icon(icon, contentDescription = null, tint = palette.gold)
                         Column {
                             Text(
                                 text = if (isArabic) item.channel.titleAr else item.channel.titleEn,
                                 style = MaterialTheme.typography.titleMedium,
-                                color = SoftIvory
+                                color = palette.textPrimary
                             )
                             Text(
                                 text = item.channel.transportType,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MutedSlate
+                                color = palette.textMuted
                             )
                         }
                     }
@@ -110,7 +129,7 @@ fun CommunicationsScreen(
                     Text(
                         text = "Configured Target: ${item.configuredAccount}",
                         style = MaterialTheme.typography.labelMedium,
-                        color = ChampagneGold
+                        color = palette.gold
                     )
                     Spacer(Modifier.height(4.dp))
                 }
@@ -122,15 +141,15 @@ fun CommunicationsScreen(
                             MessageDispatchState.DELIVERED -> "Delivered"
                             MessageDispatchState.FAILED -> "Failed"
                         },
-                        color = CobaltInfo,
-                        containerColor = CobaltContainer
+                        color = palette.cobalt,
+                        containerColor = palette.cobaltContainer
                     )
                     Spacer(Modifier.height(6.dp))
                 }
                 Text(
                     text = item.notes,
                     style = MaterialTheme.typography.bodySmall,
-                    color = SilverText
+                    color = palette.textSecondary
                 )
 
                 Spacer(Modifier.height(10.dp))
@@ -139,7 +158,7 @@ fun CommunicationsScreen(
                         onClick = { editingIntegration = item },
                         modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
-                        Text(stringResource(R.string.comms_configure), color = ChampagneGold)
+                        Text(stringResource(R.string.comms_configure), color = palette.gold)
                     }
                     if (item.supportsNativeHandoff) {
                         Button(
@@ -162,8 +181,8 @@ fun CommunicationsScreen(
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = CharcoalElevated,
-                                contentColor = SoftIvory
+                                containerColor = palette.elevated,
+                                contentColor = palette.textPrimary
                             ),
                             modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
@@ -180,27 +199,32 @@ fun CommunicationsScreen(
         var enabled by remember(integration) { mutableStateOf(integration.status != IntegrationStatus.NOT_CONNECTED) }
         AlertDialog(
             onDismissRequest = { editingIntegration = null },
-            title = { Text("${integration.channel.titleEn} Settings") },
+            containerColor = palette.card,
+            title = { Text("${integration.channel.titleEn} Settings", color = palette.textPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = account,
                         onValueChange = { account = it },
                         label = { Text("Phone / Handle / Email Address") },
-                        singleLine = true
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp)
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Switch(checked = enabled, onCheckedChange = { enabled = it })
                         Spacer(Modifier.width(8.dp))
-                        Text("Mark integration ready for native handoff", style = MaterialTheme.typography.bodySmall)
+                        Text("Mark integration ready for native handoff", style = MaterialTheme.typography.bodySmall, color = palette.textPrimary)
                     }
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    onSaveChannelConfig(integration.channel, account, enabled)
-                    editingIntegration = null
-                }) {
+                Button(
+                    onClick = {
+                        onSaveChannelConfig(integration.channel, account, enabled)
+                        editingIntegration = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandGold, contentColor = BrandGoldInk)
+                ) {
                     Text(stringResource(R.string.common_save))
                 }
             },

@@ -2,6 +2,7 @@ package com.example.ui.navigation
 
 import android.content.res.Configuration
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -31,12 +32,10 @@ import androidx.navigation.compose.rememberNavController
 import com.example.R
 import com.example.di.AppContainer
 import com.example.domain.model.AppLanguage
+import com.example.domain.model.ThemeMode
 import com.example.ui.screens.*
 import com.example.ui.theme.BizChefsOneTheme
-import com.example.ui.theme.ChampagneGold
-import com.example.ui.theme.CharcoalDeep
-import com.example.ui.theme.GoldContainerDark
-import com.example.ui.theme.MutedSlate
+import com.example.ui.theme.bizChefs
 import com.example.ui.viewmodel.AssistantViewModel
 import com.example.ui.viewmodel.MainViewModel
 import kotlinx.coroutines.delay
@@ -44,12 +43,18 @@ import java.util.Locale
 
 object AppRoutes {
     const val HOME = "home"
+    const val TASKS = "tasks"
+    const val REPORTS = "reports"
+    const val SETTINGS = "settings"
+    const val MORE = "more"
+
+    // Secondary Executive Modules
     const val ASSISTANT = "assistant"
     const val BUSINESSES = "businesses"
     const val COMMS = "communications"
     const val AUTOMATION = "automation"
-    const val MORE = "more"
     const val AGENTS = "agents"
+    const val SUPPORT = "support"
 }
 
 private data class TopNavItem(
@@ -61,21 +66,34 @@ private data class TopNavItem(
 
 private val TOP_NAV_ITEMS = listOf(
     TopNavItem(AppRoutes.HOME, R.string.nav_home, Icons.Filled.Home, Icons.Outlined.Home),
-    TopNavItem(AppRoutes.ASSISTANT, R.string.nav_assistant, Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome),
-    TopNavItem(AppRoutes.BUSINESSES, R.string.nav_businesses, Icons.Filled.BusinessCenter, Icons.Outlined.BusinessCenter),
-    TopNavItem(AppRoutes.COMMS, R.string.nav_comms, Icons.Filled.Forum, Icons.Outlined.Forum),
-    TopNavItem(AppRoutes.AUTOMATION, R.string.nav_automation, Icons.Filled.Bolt, Icons.Outlined.Bolt),
-    TopNavItem(AppRoutes.MORE, R.string.nav_more, Icons.Filled.Tune, Icons.Outlined.Tune)
+    TopNavItem(AppRoutes.TASKS, R.string.nav_tasks, Icons.Filled.DateRange, Icons.Outlined.DateRange),
+    TopNavItem(AppRoutes.REPORTS, R.string.nav_reports, Icons.Filled.BarChart, Icons.Outlined.BarChart),
+    TopNavItem(AppRoutes.SETTINGS, R.string.nav_settings, Icons.Filled.Settings, Icons.Outlined.Settings),
+    TopNavItem(AppRoutes.MORE, R.string.nav_more, Icons.Filled.MoreHoriz, Icons.Outlined.MoreHoriz)
+)
+
+private val SECONDARY_MORE_ROUTES = setOf(
+    AppRoutes.ASSISTANT,
+    AppRoutes.BUSINESSES,
+    AppRoutes.COMMS,
+    AppRoutes.AUTOMATION,
+    AppRoutes.AGENTS,
+    AppRoutes.SUPPORT
 )
 
 @Composable
-fun BizChefsApp(container: AppContainer) {
+fun BizChefsApp(
+    container: AppContainer,
+    initialThemeMode: ThemeMode = ThemeMode.SYSTEM,
+    onDarkThemeResolved: (Boolean) -> Unit = {}
+) {
     val mainViewModel: MainViewModel = viewModel(
         factory = viewModelFactory {
             initializer {
                 MainViewModel(
                     repository = container.repository,
-                    commsRegistry = container.communicationRegistry
+                    commsRegistry = container.communicationRegistry,
+                    initialThemeMode = initialThemeMode
                 )
             }
         }
@@ -87,6 +105,16 @@ fun BizChefsApp(container: AppContainer) {
             delay(15_000L)
             mainViewModel.checkInactivityTimeout()
         }
+    }
+
+    val isSystemDark = isSystemInDarkTheme()
+    val resolvedDark = when (state.session.themeMode) {
+        ThemeMode.DARK -> true
+        ThemeMode.LIGHT -> false
+        ThemeMode.SYSTEM -> isSystemDark
+    }
+    LaunchedEffect(resolvedDark) {
+        onDarkThemeResolved(resolvedDark)
     }
 
     val isArabic = state.session.language == AppLanguage.ARABIC
@@ -104,7 +132,10 @@ fun BizChefsApp(container: AppContainer) {
         LocalConfiguration provides localizedContext.resources.configuration,
         LocalLayoutDirection provides if (isArabic) LayoutDirection.Rtl else LayoutDirection.Ltr
     ) {
-        BizChefsOneTheme(isArabic = isArabic) {
+        BizChefsOneTheme(
+            themeMode = state.session.themeMode,
+            isArabic = isArabic
+        ) {
             if (!state.session.isConfigured || !state.session.isUnlocked) {
                 AuthScreen(
                     session = state.session,
@@ -112,6 +143,7 @@ fun BizChefsApp(container: AppContainer) {
                     onInitializeOwner = mainViewModel::initializeOwner,
                     onUnlock = mainViewModel::unlockWorkspace,
                     onToggleLanguage = mainViewModel::setLanguage,
+                    onSelectThemeMode = mainViewModel::setThemeMode,
                     onClearError = mainViewModel::clearAuthError
                 )
             } else {
@@ -143,6 +175,7 @@ private fun AuthenticatedShell(
     mainViewModel: MainViewModel,
     assistantViewModel: AssistantViewModel
 ) {
+    val palette = MaterialTheme.bizChefs
     val state by mainViewModel.uiState.collectAsStateWithLifecycle()
     val assistantState by assistantViewModel.uiState.collectAsStateWithLifecycle()
     val navController = rememberNavController()
@@ -168,10 +201,17 @@ private fun AuthenticatedShell(
         }
     }
 
+    fun navigateSecondary(route: String) {
+        mainViewModel.recordUserActivity()
+        navController.navigate(route) {
+            launchSingleTop = true
+        }
+    }
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(palette.background)
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
@@ -184,45 +224,48 @@ private fun AuthenticatedShell(
         val useRail = maxWidth >= 600.dp
 
         Scaffold(
-            containerColor = MaterialTheme.colorScheme.background,
+            containerColor = palette.background,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             contentWindowInsets = WindowInsets.safeDrawing,
             bottomBar = {
                 if (!useRail) {
-                    NavigationBar(
-                        containerColor = CharcoalDeep,
-                        tonalElevation = 0.dp
-                    ) {
-                        TOP_NAV_ITEMS.forEach { item ->
-                            val selected = currentRoute == item.route ||
-                                (item.route == AppRoutes.MORE && currentRoute == AppRoutes.AGENTS)
-                            val label = stringResource(item.labelRes)
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { navigateTop(item.route) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                        contentDescription = label
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = label,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
-                                },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = ChampagneGold,
-                                    selectedTextColor = ChampagneGold,
-                                    indicatorColor = GoldContainerDark,
-                                    unselectedIconColor = MutedSlate,
-                                    unselectedTextColor = MutedSlate
-                                ),
-                                modifier = Modifier.testTag("nav_${item.route}")
-                            )
+                    Column {
+                        HorizontalDivider(color = palette.border, thickness = 1.dp)
+                        NavigationBar(
+                            containerColor = palette.navBarBackground,
+                            tonalElevation = 0.dp
+                        ) {
+                            TOP_NAV_ITEMS.forEach { item ->
+                                val selected = currentRoute == item.route ||
+                                    (item.route == AppRoutes.MORE && currentRoute in SECONDARY_MORE_ROUTES)
+                                val label = stringResource(item.labelRes)
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { navigateTop(item.route) },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                            contentDescription = label
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = label,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = palette.gold,
+                                        selectedTextColor = palette.gold,
+                                        indicatorColor = palette.goldContainer,
+                                        unselectedIconColor = palette.textMuted,
+                                        unselectedTextColor = palette.textMuted
+                                    ),
+                                    modifier = Modifier.testTag("nav_${item.route}")
+                                )
+                            }
                         }
                     }
                 }
@@ -234,10 +277,10 @@ private fun AuthenticatedShell(
                     .padding(innerPadding)
             ) {
                 if (useRail) {
-                    NavigationRail(containerColor = CharcoalDeep) {
+                    NavigationRail(containerColor = palette.navBarBackground) {
                         TOP_NAV_ITEMS.forEach { item ->
                             val selected = currentRoute == item.route ||
-                                (item.route == AppRoutes.MORE && currentRoute == AppRoutes.AGENTS)
+                                (item.route == AppRoutes.MORE && currentRoute in SECONDARY_MORE_ROUTES)
                             val label = stringResource(item.labelRes)
                             NavigationRailItem(
                                 selected = selected,
@@ -250,11 +293,11 @@ private fun AuthenticatedShell(
                                 },
                                 label = { Text(label, maxLines = 1) },
                                 colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = ChampagneGold,
-                                    selectedTextColor = ChampagneGold,
-                                    indicatorColor = GoldContainerDark,
-                                    unselectedIconColor = MutedSlate,
-                                    unselectedTextColor = MutedSlate
+                                    selectedIconColor = palette.gold,
+                                    selectedTextColor = palette.gold,
+                                    indicatorColor = palette.goldContainer,
+                                    unselectedIconColor = palette.textMuted,
+                                    unselectedTextColor = palette.textMuted
                                 )
                             )
                         }
@@ -270,15 +313,61 @@ private fun AuthenticatedShell(
                         HomeScreen(
                             state = state,
                             onSelectBusiness = mainViewModel::selectBusiness,
-                            onOpenAssistant = { navigateTop(AppRoutes.ASSISTANT) },
-                            onOpenBusinesses = { navigateTop(AppRoutes.BUSINESSES) },
-                            onOpenAgents = { navController.navigate(AppRoutes.AGENTS) },
-                            onOpenAutomation = { navigateTop(AppRoutes.AUTOMATION) },
+                            onSelectThemeMode = mainViewModel::setThemeMode,
+                            onSelectLanguage = mainViewModel::setLanguage,
+                            onOpenAssistant = { navigateSecondary(AppRoutes.ASSISTANT) },
+                            onOpenTasks = { navigateTop(AppRoutes.TASKS) },
+                            onOpenReports = { navigateTop(AppRoutes.REPORTS) },
+                            onOpenBusinesses = { navigateSecondary(AppRoutes.BUSINESSES) },
+                            onOpenSettings = { navigateTop(AppRoutes.SETTINGS) },
+                            onOpenSupport = { navigateSecondary(AppRoutes.SUPPORT) },
+                            onLockSession = mainViewModel::lockSession,
                             onCreateBusiness = mainViewModel::createBusiness,
                             onCreateTask = mainViewModel::createTask,
+                            onLogFinancialRecord = mainViewModel::logFinancialRecord,
                             onCycleTaskStatus = mainViewModel::cycleTaskStatus,
                             onResolveApproval = mainViewModel::resolveApproval,
                             onDismissNotification = mainViewModel::markNotificationRead
+                        )
+                    }
+                    composable(AppRoutes.TASKS) {
+                        TasksScreen(
+                            state = state,
+                            onSelectBusiness = mainViewModel::selectBusiness,
+                            onCreateTask = mainViewModel::createTask,
+                            onCycleTaskStatus = mainViewModel::cycleTaskStatus,
+                            onResolveApproval = mainViewModel::resolveApproval,
+                            onOpenBusinesses = { navigateSecondary(AppRoutes.BUSINESSES) }
+                        )
+                    }
+                    composable(AppRoutes.REPORTS) {
+                        ReportsScreen(
+                            state = state,
+                            onSelectBusiness = mainViewModel::selectBusiness,
+                            onLogFinancialRecord = mainViewModel::logFinancialRecord,
+                            onCreateBusiness = mainViewModel::createBusiness
+                        )
+                    }
+                    composable(AppRoutes.SETTINGS) {
+                        SettingsScreen(
+                            state = state,
+                            onSetThemeMode = mainViewModel::setThemeMode,
+                            onSetLanguage = mainViewModel::setLanguage,
+                            onSetInactivityTimeout = mainViewModel::setInactivityTimeoutMs,
+                            onSetLockOnBackground = mainViewModel::setLockOnBackground,
+                            onLockSession = mainViewModel::lockSession
+                        )
+                    }
+                    composable(AppRoutes.MORE) {
+                        MoreScreen(
+                            state = state,
+                            onOpenAssistant = { navigateSecondary(AppRoutes.ASSISTANT) },
+                            onOpenBusinesses = { navigateSecondary(AppRoutes.BUSINESSES) },
+                            onOpenAgents = { navigateSecondary(AppRoutes.AGENTS) },
+                            onOpenComms = { navigateSecondary(AppRoutes.COMMS) },
+                            onOpenAutomation = { navigateSecondary(AppRoutes.AUTOMATION) },
+                            onOpenSupport = { navigateSecondary(AppRoutes.SUPPORT) },
+                            onLockSession = mainViewModel::lockSession
                         )
                     }
                     composable(AppRoutes.ASSISTANT) {
@@ -294,14 +383,16 @@ private fun AuthenticatedShell(
                             onToggleTts = assistantViewModel::toggleTts,
                             onSpeakText = assistantViewModel::speakMessage,
                             onClearConversation = assistantViewModel::clearConversation,
-                            onDismissError = assistantViewModel::clearError
+                            onDismissError = assistantViewModel::clearError,
+                            onBack = { navController.popBackStack() }
                         )
                     }
                     composable(AppRoutes.BUSINESSES) {
                         BusinessesScreen(
                             state = state,
                             viewModel = mainViewModel,
-                            onOpenAgentsHub = { navController.navigate(AppRoutes.AGENTS) }
+                            onOpenAgentsHub = { navigateSecondary(AppRoutes.AGENTS) },
+                            onBack = { navController.popBackStack() }
                         )
                     }
                     composable(AppRoutes.COMMS) {
@@ -311,7 +402,8 @@ private fun AuthenticatedShell(
                             commsRegistry = mainViewModel.commsRegistry,
                             onSaveChannelConfig = mainViewModel::saveChannelConfig,
                             onBeforeNativeHandoff = mainViewModel::suppressNextBackgroundLockForSystemIntent,
-                            onNativeHandoffLaunched = mainViewModel::recordNativeHandoffLaunched
+                            onNativeHandoffLaunched = mainViewModel::recordNativeHandoffLaunched,
+                            onBack = { navController.popBackStack() }
                         )
                     }
                     composable(AppRoutes.AUTOMATION) {
@@ -319,17 +411,8 @@ private fun AuthenticatedShell(
                             state = state,
                             onCreateRule = mainViewModel::createAutomationRule,
                             onToggleRule = mainViewModel::toggleAutomationRule,
-                            onExecuteRule = mainViewModel::executeAutomationNow
-                        )
-                    }
-                    composable(AppRoutes.MORE) {
-                        MoreScreen(
-                            state = state,
-                            onOpenAgents = { navController.navigate(AppRoutes.AGENTS) },
-                            onSetLanguage = mainViewModel::setLanguage,
-                            onSetInactivityTimeout = mainViewModel::setInactivityTimeoutMs,
-                            onSetLockOnBackground = mainViewModel::setLockOnBackground,
-                            onLockSession = mainViewModel::lockSession
+                            onExecuteRule = mainViewModel::executeAutomationNow,
+                            onBack = { navController.popBackStack() }
                         )
                     }
                     composable(AppRoutes.AGENTS) {
@@ -337,6 +420,14 @@ private fun AuthenticatedShell(
                             state = state,
                             onCreateAgent = mainViewModel::createAiAgent,
                             onToggleStatus = mainViewModel::toggleAgentStatus,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+                    composable(AppRoutes.SUPPORT) {
+                        SupportScreen(
+                            state = state,
+                            onOpenAssistant = { navigateSecondary(AppRoutes.ASSISTANT) },
+                            onOpenSettings = { navigateTop(AppRoutes.SETTINGS) },
                             onBack = { navController.popBackStack() }
                         )
                     }

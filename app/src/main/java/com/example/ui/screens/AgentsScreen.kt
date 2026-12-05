@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -21,7 +22,9 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.domain.model.*
 import com.example.ui.components.*
-import com.example.ui.theme.*
+import com.example.ui.theme.BrandGold
+import com.example.ui.theme.BrandGoldInk
+import com.example.ui.theme.bizChefs
 import com.example.ui.viewmodel.DashboardUiState
 
 @Composable
@@ -34,13 +37,14 @@ fun AgentsScreen(
     if (onBack != null) {
         BackHandler(onBack = onBack)
     }
+    val palette = MaterialTheme.bizChefs
     var showCreateDialog by remember { mutableStateOf(false) }
     val isArabic = state.session.language == AppLanguage.ARABIC
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(palette.background),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -56,20 +60,20 @@ fun AgentsScreen(
                 ) {
                     if (onBack != null) {
                         IconButton(onClick = onBack, modifier = Modifier.minimumInteractiveComponentSize()) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = ChampagneGold)
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = palette.gold)
                         }
                     }
                     Text(
                         text = stringResource(R.string.agent_title),
                         style = MaterialTheme.typography.headlineSmall,
-                        color = SoftIvory
+                        color = palette.textPrimary
                     )
                 }
                 Button(
                     onClick = { showCreateDialog = true },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = ChampagneGold,
-                        contentColor = ObsidianBlack
+                        containerColor = BrandGold,
+                        contentColor = BrandGoldInk
                     ),
                     modifier = Modifier
                         .testTag("agent_create_btn")
@@ -103,32 +107,32 @@ fun AgentsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(agent.name, style = MaterialTheme.typography.titleLarge, color = SoftIvory)
+                            Text(agent.name, style = MaterialTheme.typography.titleLarge, color = palette.textPrimary)
                             Text(
                                 text = "${if (isArabic) agent.role.labelAr else agent.role.labelEn} • $bizName",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = ChampagneGold
+                                color = palette.gold
                             )
                         }
                         StatusPill(
                             label = if (active) stringResource(R.string.agent_status_active) else stringResource(R.string.agent_status_suspended),
-                            color = if (active) EmeraldSuccess else CrimsonError,
-                            containerColor = if (active) EmeraldContainer else CrimsonContainer
+                            color = if (active) palette.emerald else palette.crimson,
+                            containerColor = if (active) palette.emeraldContainer else palette.crimsonContainer
                         )
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = agent.responsibilities,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = SilverText
+                        color = palette.textSecondary
                     )
                     Spacer(Modifier.height(8.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(agent.permissions.toList()) { perm ->
                             StatusPill(
                                 label = if (isArabic) perm.labelAr else perm.labelEn,
-                                color = SilverText,
-                                containerColor = CharcoalElevated
+                                color = palette.textSecondary,
+                                containerColor = palette.elevated
                             )
                         }
                     }
@@ -142,12 +146,12 @@ fun AgentsScreen(
                             Text(
                                 text = if (agent.requireOwnerApproval) "Approval Gate: ON" else "Approval Gate: Direct",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (agent.requireOwnerApproval) AmberWarning else EmeraldSuccess
+                                color = if (agent.requireOwnerApproval) palette.amber else palette.emerald
                             )
                             Text(
                                 text = agent.lastActiveAt?.let { "Last active: ${formatTimestamp(it)}" } ?: "Never dispatched",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MutedSlate
+                                color = palette.textMuted
                             )
                         }
                         if (!agent.isPersonalOperator || state.agents.count { it.isPersonalOperator } > 1) {
@@ -157,7 +161,7 @@ fun AgentsScreen(
                             ) {
                                 Text(
                                     text = if (active) stringResource(R.string.agent_suspend) else stringResource(R.string.agent_activate),
-                                    color = if (active) CrimsonError else EmeraldSuccess
+                                    color = if (active) palette.crimson else palette.emerald
                                 )
                             }
                         }
@@ -187,6 +191,7 @@ private fun CreateAgentDialog(
     onDismiss: () -> Unit,
     onConfirm: (String?, String, AgentRole, String, Set<AgentPermission>, Boolean) -> Unit
 ) {
+    val palette = MaterialTheme.bizChefs
     var name by remember { mutableStateOf("") }
     var role by remember { mutableStateOf(AgentRole.CUSTOMER_SUPPORT) }
     var selectedBizId by remember { mutableStateOf(businesses.firstOrNull()?.id) }
@@ -198,7 +203,8 @@ private fun CreateAgentDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.agent_create)) },
+        containerColor = palette.card,
+        title = { Text(stringResource(R.string.agent_create), color = palette.textPrimary) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -208,9 +214,10 @@ private fun CreateAgentDialog(
                     value = name,
                     onValueChange = { name = it },
                     label = { Text(stringResource(R.string.agent_name_hint)) },
-                    singleLine = true
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp)
                 )
-                Text(stringResource(R.string.agent_role_label), style = MaterialTheme.typography.labelMedium, color = ChampagneGold)
+                Text(stringResource(R.string.agent_role_label), style = MaterialTheme.typography.labelMedium, color = palette.gold)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(AgentRole.entries) { r ->
                         FilterChip(
@@ -223,7 +230,7 @@ private fun CreateAgentDialog(
                         )
                     }
                 }
-                Text(stringResource(R.string.agent_business_label), style = MaterialTheme.typography.labelMedium, color = ChampagneGold)
+                Text(stringResource(R.string.agent_business_label), style = MaterialTheme.typography.labelMedium, color = palette.gold)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     item {
                         FilterChip(
@@ -243,9 +250,10 @@ private fun CreateAgentDialog(
                 OutlinedTextField(
                     value = responsibilities,
                     onValueChange = { responsibilities = it },
-                    label = { Text(stringResource(R.string.agent_resp_hint)) }
+                    label = { Text(stringResource(R.string.agent_resp_hint)) },
+                    shape = RoundedCornerShape(12.dp)
                 )
-                Text("Permissions", style = MaterialTheme.typography.labelMedium, color = ChampagneGold)
+                Text("Permissions", style = MaterialTheme.typography.labelMedium, color = palette.gold)
                 AgentPermission.entries.forEach { perm ->
                     val blockedForBusiness = selectedBizId != null && perm == AgentPermission.CROSS_BUSINESS_READ
                     if (!blockedForBusiness) {
@@ -256,23 +264,34 @@ private fun CreateAgentDialog(
                                     selectedPerms = if (checked) selectedPerms + perm else selectedPerms - perm
                                 }
                             )
-                            Text(if (isArabic) perm.labelAr else perm.labelEn, style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                if (isArabic) perm.labelAr else perm.labelEn,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textPrimary
+                            )
                         }
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Switch(checked = requireApproval, onCheckedChange = { requireApproval = it })
                     Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.agent_approval_toggle), style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        stringResource(R.string.agent_approval_toggle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.textPrimary
+                    )
                 }
             }
         },
         confirmButton = {
-            Button(onClick = {
-                if (name.isNotBlank()) {
-                    onConfirm(selectedBizId, name, role, responsibilities, selectedPerms, requireApproval)
-                }
-            }) {
+            Button(
+                onClick = {
+                    if (name.isNotBlank()) {
+                        onConfirm(selectedBizId, name, role, responsibilities, selectedPerms, requireApproval)
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = BrandGold, contentColor = BrandGoldInk)
+            ) {
                 Text(stringResource(R.string.common_save))
             }
         },

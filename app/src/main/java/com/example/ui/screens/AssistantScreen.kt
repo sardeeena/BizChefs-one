@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -15,6 +16,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
@@ -33,7 +35,9 @@ import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.domain.model.*
 import com.example.ui.components.*
-import com.example.ui.theme.*
+import com.example.ui.theme.BrandGold
+import com.example.ui.theme.BrandGoldInk
+import com.example.ui.theme.bizChefs
 import com.example.ui.viewmodel.AssistantUiState
 
 @Composable
@@ -49,8 +53,13 @@ fun AssistantScreen(
     onToggleTts: (Boolean) -> Unit,
     onSpeakText: (String) -> Unit,
     onClearConversation: () -> Unit,
-    onDismissError: () -> Unit
+    onDismissError: () -> Unit,
+    onBack: (() -> Unit)? = null
 ) {
+    if (onBack != null) {
+        BackHandler(onBack = onBack)
+    }
+    val palette = MaterialTheme.bizChefs
     val context = LocalContext.current
     var inputText by remember { mutableStateOf("") }
     var micDeniedBanner by remember { mutableStateOf(false) }
@@ -76,32 +85,46 @@ fun AssistantScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(palette.background)
+            .imePadding()
             .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
-        // Header + TTS & Clear controls
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.assistant_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = SoftIvory
-                )
-                Text(
-                    text = state.selectedAgent?.let { agent ->
-                        if (agent.isPersonalOperator) stringResource(R.string.assistant_scope_personal)
-                        else {
-                            val bizName = businesses.firstOrNull { it.id == agent.businessId }?.name ?: "Business"
-                            "${stringResource(R.string.assistant_scope_business)} • $bizName"
-                        }
-                    } ?: "",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ChampagneGold
-                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                if (onBack != null) {
+                    IconButton(onClick = onBack, modifier = Modifier.minimumInteractiveComponentSize()) {
+                        Icon(
+                            Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = "Back",
+                            tint = palette.gold
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.assistant_title),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = palette.textPrimary
+                    )
+                    Text(
+                        text = state.selectedAgent?.let { agent ->
+                            if (agent.isPersonalOperator) stringResource(R.string.assistant_scope_personal)
+                            else {
+                                val bizName = businesses.firstOrNull { it.id == agent.businessId }?.name ?: "Business"
+                                "${stringResource(R.string.assistant_scope_business)} • $bizName"
+                            }
+                        } ?: "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.gold
+                    )
+                }
             }
             Row {
                 IconButton(
@@ -113,7 +136,7 @@ fun AssistantScreen(
                     Icon(
                         imageVector = if (state.ttsEnabled) Icons.AutoMirrored.Outlined.VolumeUp else Icons.AutoMirrored.Outlined.VolumeOff,
                         contentDescription = if (state.ttsEnabled) stringResource(R.string.assistant_tts_on) else stringResource(R.string.assistant_tts_off),
-                        tint = if (state.ttsEnabled) ChampagneGold else MutedSlate
+                        tint = if (state.ttsEnabled) palette.gold else palette.textMuted
                     )
                 }
                 IconButton(
@@ -125,7 +148,7 @@ fun AssistantScreen(
                     Icon(
                         imageVector = Icons.Outlined.DeleteSweep,
                         contentDescription = stringResource(R.string.assistant_clear),
-                        tint = MutedSlate
+                        tint = palette.textMuted
                     )
                 }
             }
@@ -133,7 +156,6 @@ fun AssistantScreen(
 
         Spacer(Modifier.height(8.dp))
 
-        // Agent Switcher (Personal Operator vs Business AI Employees)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(state.availableAgents, key = { it.id }) { agent ->
                 val isSelected = state.selectedAgent?.id == agent.id
@@ -156,9 +178,11 @@ fun AssistantScreen(
                         )
                     },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = GoldContainerDark,
-                        selectedLabelColor = ChampagneGold,
-                        selectedLeadingIconColor = ChampagneGold
+                        containerColor = palette.card,
+                        labelColor = palette.textSecondary,
+                        selectedContainerColor = palette.goldContainer,
+                        selectedLabelColor = palette.gold,
+                        selectedLeadingIconColor = palette.gold
                     )
                 )
             }
@@ -166,7 +190,6 @@ fun AssistantScreen(
 
         Spacer(Modifier.height(8.dp))
 
-        // Required Firebase AI Notice when running Placeholder AI Repository
         if (!state.isLiveCloudModel) {
             FirebaseNoticeBanner(text = stringResource(R.string.assistant_firebase_notice))
             Spacer(Modifier.height(8.dp))
@@ -176,7 +199,7 @@ fun AssistantScreen(
             Text(
                 text = stringResource(R.string.assistant_mic_denied),
                 style = MaterialTheme.typography.bodySmall,
-                color = CrimsonError
+                color = palette.crimson
             )
             Spacer(Modifier.height(6.dp))
         }
@@ -186,18 +209,17 @@ fun AssistantScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(MaterialTheme.shapes.small)
-                    .background(CrimsonContainer)
+                    .background(palette.crimsonContainer)
                     .padding(10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(err, style = MaterialTheme.typography.bodySmall, color = SoftIvory, modifier = Modifier.weight(1f))
-                TextButton(onClick = onDismissError) { Text("OK", color = ChampagneGold) }
+                Text(err, style = MaterialTheme.typography.bodySmall, color = palette.textPrimary, modifier = Modifier.weight(1f))
+                TextButton(onClick = onDismissError) { Text("OK", color = palette.gold) }
             }
             Spacer(Modifier.height(6.dp))
         }
 
-        // Conversation List
         Box(modifier = Modifier.weight(1f)) {
             if (state.messages.isEmpty()) {
                 Column(
@@ -207,23 +229,31 @@ fun AssistantScreen(
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.AutoAwesome,
-                        contentDescription = null,
-                        tint = ChampagneGold,
-                        modifier = Modifier.size(40.dp)
-                    )
-                    Spacer(Modifier.height(12.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(CircleShape)
+                            .background(palette.goldContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.AutoAwesome,
+                            contentDescription = null,
+                            tint = palette.gold,
+                            modifier = Modifier.size(32.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(14.dp))
                     Text(
                         text = stringResource(R.string.assistant_empty_title),
                         style = MaterialTheme.typography.titleLarge,
-                        color = SoftIvory
+                        color = palette.textPrimary
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = stringResource(R.string.assistant_empty_desc),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = SilverText
+                        color = palette.textSecondary
                     )
                 }
             } else {
@@ -244,7 +274,6 @@ fun AssistantScreen(
             }
         }
 
-        // Thinking indicator
         AnimatedVisibility(visible = state.isThinking) {
             Row(
                 modifier = Modifier
@@ -256,17 +285,16 @@ fun AssistantScreen(
                 CircularProgressIndicator(
                     modifier = Modifier.size(16.dp),
                     strokeWidth = 2.dp,
-                    color = ChampagneGold
+                    color = palette.gold
                 )
                 Text(
                     text = stringResource(R.string.assistant_thinking),
                     style = MaterialTheme.typography.bodySmall,
-                    color = ChampagneGold
+                    color = palette.gold
                 )
             }
         }
 
-        // Input & Voice Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -290,10 +318,10 @@ fun AssistantScreen(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(CircleShape)
-                    .background(if (state.voiceState.isListening) CrimsonContainer else CharcoalElevated)
+                    .background(if (state.voiceState.isListening) palette.crimsonContainer else palette.elevated)
                     .border(
                         1.dp,
-                        if (state.voiceState.isListening) CrimsonError else CharcoalOutline,
+                        if (state.voiceState.isListening) palette.crimson else palette.border,
                         CircleShape
                     )
                     .testTag("assistant_voice_btn")
@@ -301,13 +329,14 @@ fun AssistantScreen(
                 Icon(
                     imageVector = if (state.voiceState.isListening) Icons.Outlined.Stop else Icons.Outlined.Mic,
                     contentDescription = stringResource(R.string.assistant_voice_start),
-                    tint = if (state.voiceState.isListening) CrimsonError else ChampagneGold
+                    tint = if (state.voiceState.isListening) palette.crimson else palette.gold
                 )
             }
 
             OutlinedTextField(
                 value = inputText,
                 onValueChange = { inputText = it },
+                shape = RoundedCornerShape(14.dp),
                 placeholder = {
                     Text(
                         text = if (state.voiceState.isListening) stringResource(R.string.assistant_voice_listening)
@@ -333,13 +362,13 @@ fun AssistantScreen(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(CircleShape)
-                    .background(if (inputText.isNotBlank()) ChampagneGold else CharcoalElevated)
+                    .background(if (inputText.isNotBlank()) BrandGold else palette.elevated)
                     .testTag("assistant_send_btn")
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Outlined.Send,
                     contentDescription = stringResource(R.string.assistant_send),
-                    tint = if (inputText.isNotBlank()) ObsidianBlack else MutedSlate
+                    tint = if (inputText.isNotBlank()) BrandGoldInk else palette.textMuted
                 )
             }
         }
@@ -353,14 +382,15 @@ private fun AssistantMessageBubble(
     onDeclineAction: () -> Unit,
     onSpeak: () -> Unit
 ) {
+    val palette = MaterialTheme.bizChefs
     val isUser = message.sender == MessageSender.USER
     val (kindLabel, kindColor, kindContainer) = when (message.kind) {
-        AssistantResponseKind.ANSWER -> Triple(stringResource(R.string.assistant_kind_answer), ChampagneGold, GoldContainerDark)
-        AssistantResponseKind.ACTION_PREPARED -> Triple(stringResource(R.string.assistant_kind_prepared), CobaltInfo, CobaltContainer)
-        AssistantResponseKind.ACTION_EXECUTED -> Triple(stringResource(R.string.assistant_kind_executed), EmeraldSuccess, EmeraldContainer)
-        AssistantResponseKind.APPROVAL_REQUIRED -> Triple(stringResource(R.string.assistant_kind_approval), AmberWarning, AmberContainer)
-        AssistantResponseKind.ACTION_FAILED -> Triple(stringResource(R.string.assistant_kind_failed), CrimsonError, CrimsonContainer)
-        AssistantResponseKind.ACTION_REJECTED -> Triple(stringResource(R.string.assistant_kind_rejected), MutedSlate, CharcoalElevated)
+        AssistantResponseKind.ANSWER -> Triple(stringResource(R.string.assistant_kind_answer), palette.gold, palette.goldContainer)
+        AssistantResponseKind.ACTION_PREPARED -> Triple(stringResource(R.string.assistant_kind_prepared), palette.cobalt, palette.cobaltContainer)
+        AssistantResponseKind.ACTION_EXECUTED -> Triple(stringResource(R.string.assistant_kind_executed), palette.emerald, palette.emeraldContainer)
+        AssistantResponseKind.APPROVAL_REQUIRED -> Triple(stringResource(R.string.assistant_kind_approval), palette.amber, palette.amberContainer)
+        AssistantResponseKind.ACTION_FAILED -> Triple(stringResource(R.string.assistant_kind_failed), palette.crimson, palette.crimsonContainer)
+        AssistantResponseKind.ACTION_REJECTED -> Triple(stringResource(R.string.assistant_kind_rejected), palette.textMuted, palette.elevated)
     }
 
     Column(
@@ -372,11 +402,11 @@ private fun AssistantMessageBubble(
                 .widthIn(max = 340.dp)
                 .border(
                     1.dp,
-                    if (isUser) GoldHairline else kindColor.copy(alpha = 0.45f),
+                    if (isUser) palette.goldHairline else palette.border,
                     RoundedCornerShape(16.dp)
                 ),
             shape = RoundedCornerShape(16.dp),
-            color = if (isUser) GoldContainerDark.copy(alpha = 0.7f) else CharcoalSurface
+            color = if (isUser) palette.goldContainer else palette.card
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
                 if (!isUser) {
@@ -393,7 +423,7 @@ private fun AssistantMessageBubble(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Outlined.VolumeUp,
                                 contentDescription = stringResource(R.string.assistant_speak),
-                                tint = MutedSlate,
+                                tint = palette.textMuted,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -404,7 +434,7 @@ private fun AssistantMessageBubble(
                 Text(
                     text = message.text,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = SoftIvory
+                    color = palette.textPrimary
                 )
 
                 if (!isUser && message.kind == AssistantResponseKind.ACTION_PREPARED && !message.actionResolved) {
@@ -413,8 +443,8 @@ private fun AssistantMessageBubble(
                         Button(
                             onClick = onConfirmAction,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = ChampagneGold,
-                                contentColor = ObsidianBlack
+                                containerColor = BrandGold,
+                                contentColor = BrandGoldInk
                             ),
                             modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
@@ -424,7 +454,7 @@ private fun AssistantMessageBubble(
                             onClick = onDeclineAction,
                             modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
-                            Text(stringResource(R.string.assistant_decline_action), color = SilverText)
+                            Text(stringResource(R.string.assistant_decline_action), color = palette.textSecondary)
                         }
                     }
                 }

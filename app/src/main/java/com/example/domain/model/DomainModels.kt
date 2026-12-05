@@ -13,6 +13,17 @@ enum class AppLanguage(val code: String, val displayLabel: String) {
     }
 }
 
+enum class ThemeMode(val code: String) {
+    SYSTEM("system"),
+    LIGHT("light"),
+    DARK("dark");
+
+    companion object {
+        fun fromCode(code: String?): ThemeMode =
+            entries.firstOrNull { it.code == code } ?: SYSTEM
+    }
+}
+
 enum class UserRole(val titleEn: String, val titleAr: String) {
     OWNER("Owner", "المالك"),
     MANAGER("Manager", "مدير"),
@@ -34,7 +45,8 @@ data class OwnerSession(
     val failedAttempts: Int = 0,
     val lockoutUntilEpochMs: Long = 0L,
     val inactivityTimeoutMs: Long = 5 * 60_000L,
-    val lockOnBackground: Boolean = true
+    val lockOnBackground: Boolean = true,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM
 ) {
     fun lockoutRemainingMs(nowEpochMs: Long = System.currentTimeMillis()): Long =
         (lockoutUntilEpochMs - nowEpochMs).coerceAtLeast(0L)

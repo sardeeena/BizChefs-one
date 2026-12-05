@@ -50,7 +50,8 @@ data class DashboardUiState(
 
 class MainViewModel(
     private val repository: BizChefsRepository,
-    val commsRegistry: AndroidCommunicationRegistry
+    val commsRegistry: AndroidCommunicationRegistry,
+    initialThemeMode: ThemeMode = ThemeMode.SYSTEM
 ) : ViewModel() {
 
     private val _statusMessage = MutableStateFlow<String?>(null)
@@ -102,7 +103,7 @@ class MainViewModel(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = DashboardUiState()
+        initialValue = DashboardUiState(session = OwnerSession(themeMode = initialThemeMode))
     )
 
     fun observeMembersForBusiness(businessId: String): Flow<List<BusinessMember>> =
@@ -183,6 +184,12 @@ class MainViewModel(
     fun setLanguage(language: AppLanguage) {
         viewModelScope.launch {
             repository.setLanguage(language)
+        }
+    }
+
+    fun setThemeMode(themeMode: ThemeMode) {
+        viewModelScope.launch {
+            repository.setThemeMode(themeMode)
         }
     }
 
