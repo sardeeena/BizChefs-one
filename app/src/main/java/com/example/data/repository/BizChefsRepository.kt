@@ -1050,6 +1050,7 @@ class BizChefsRepository(
 
                 val rows = db.approvalRequestDao().resolveIfPendingForOwner(
                     id = approvalId,
+                    ownerId = session.ownerId,
                     newStatus = ApprovalStatus.APPROVED.name,
                     resolvedAt = nowEpochMs,
                     resolvedBy = session.ownerId,
