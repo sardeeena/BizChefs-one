@@ -24,7 +24,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AssistantMessageEntity::class,
         LegacyQuarantineEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class BizChefsDatabase : RoomDatabase() {
@@ -1255,6 +1255,142 @@ abstract class BizChefsDatabase : RoomDatabase() {
             }
         }
 
+
+        /**
+         * Adds explicit, nullable owner attribution to legacy owner-scoped records.
+         *
+         * This first v4 migration is intentionally conservative: it backfills only where
+         * existing relational data proves ownership. Ambiguous/personal legacy rows remain
+         * NULL and must remain inaccessible until a later reviewed reconciliation.
+         * No rows are deleted and no historical values are rewritten.
+         */
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val tables = listOf(
+                    "business_tasks",
+                    "notifications",
+                    "audit_events",
+                    "automation_rules",
+                    "automation_logs",
+                    "assistant_messages",
+                    "legacy_quarantine"
+                )
+                tables.forEach { table ->
+                    db.execSQL("ALTER TABLE `$table` ADD COLUMN `ownerId` TEXT")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_${table}_ownerId` ON `$table` (`ownerId`)")
+                }
+
+                // Tasks: attribute only when all available parent relationships agree.
+                db.execSQL("""
+                    UPDATE business_tasks
+                    SET ownerId = (
+                        SELECT CASE
+                            WHEN b.ownerId IS NOT NULL AND a.ownerId IS NOT NULL AND b.ownerId = a.ownerId THEN b.ownerId
+                            WHEN b.ownerId IS NOT NULL AND assignedAgentId IS NULL THEN b.ownerId
+                            WHEN b.ownerId IS NULL AND a.ownerId IS NOT NULL AND businessId IS NULL THEN a.ownerId
+                            ELSE NULL
+                        END
+                        FROM businesses b
+                        LEFT JOIN ai_agents a ON a.id = business_tasks.assignedAgentId
+                        WHERE b.id = business_tasks.businessId
+                    )
+                    WHERE businessId IS NOT NULL
+                """.trimIndent())
+                db.execSQL("""
+                    UPDATE business_tasks
+                    SET ownerId = (
+                        SELECT a.ownerId FROM ai_agents a
+                        WHERE a.id = business_tasks.assignedAgentId
+                          AND a.businessId IS NULL
+                    )
+                    WHERE businessId IS NULL AND assignedAgentId IS NOT NULL
+                """.trimIndent())
+
+                // Notifications and rules: only an extant business proves ownership.
+                db.execSQL("""
+                    UPDATE notifications SET ownerId = (
+                        SELECT ownerId FROM businesses WHERE id = notifications.businessId
+                    ) WHERE businessId IS NOT NULL
+                """.trimIndent())
+                db.execSQL("""
+                    UPDATE automation_rules SET ownerId = (
+                        SELECT ownerId FROM businesses WHERE id = automation_rules.businessId
+                    ) WHERE businessId IS NOT NULL
+                """.trimIndent())
+
+                // Audit events: business and actor must agree when both can be resolved.
+                db.execSQL("""
+                    UPDATE audit_events
+                    SET ownerId = (
+                        SELECT CASE
+                            WHEN b.ownerId IS NOT NULL AND actor_owner.ownerId IS NOT NULL
+                                 AND b.ownerId = actor_owner.ownerId THEN b.ownerId
+                            WHEN b.ownerId IS NOT NULL AND actor_owner.ownerId IS NULL THEN b.ownerId
+                            WHEN b.ownerId IS NULL AND actor_owner.ownerId IS NOT NULL
+                                 AND audit_events.businessId IS NULL THEN actor_owner.ownerId
+                            ELSE NULL
+                        END
+                        FROM (SELECT ownerId FROM businesses WHERE id = audit_events.businessId) b
+                        LEFT JOIN (
+                            SELECT ownerId FROM owner_workspaces WHERE ownerId = audit_events.actorId
+                            UNION ALL
+                            SELECT ownerId FROM ai_agents WHERE id = audit_events.actorId
+                            LIMIT 1
+                        ) actor_owner
+                    )
+                    WHERE businessId IS NOT NULL OR actorId IN (
+                        SELECT ownerId FROM owner_workspaces
+                    ) OR actorId IN (SELECT id FROM ai_agents)
+                """.trimIndent())
+
+                // Automation logs inherit ownership only from a consistent rule/business pair.
+                db.execSQL("""
+                    UPDATE automation_logs
+                    SET ownerId = (
+                        SELECT CASE
+                            WHEN r.ownerId IS NOT NULL AND b.ownerId IS NOT NULL AND r.ownerId = b.ownerId THEN r.ownerId
+                            WHEN r.ownerId IS NOT NULL AND automation_logs.businessId IS NULL THEN r.ownerId
+                            WHEN r.ownerId IS NULL AND b.ownerId IS NOT NULL
+                                 AND (SELECT businessId FROM automation_rules WHERE id = automation_logs.ruleId) IS NULL
+                                 THEN b.ownerId
+                            ELSE NULL
+                        END
+                        FROM automation_rules r
+                        LEFT JOIN businesses b ON b.id = automation_logs.businessId
+                        WHERE r.id = automation_logs.ruleId
+                    )
+                    WHERE ruleId IN (SELECT id FROM automation_rules)
+                """.trimIndent())
+
+                // Assistant messages: all present agent/business parents must agree.
+                db.execSQL("""
+                    UPDATE assistant_messages
+                    SET ownerId = (
+                        SELECT CASE
+                            WHEN a.ownerId IS NOT NULL AND b.ownerId IS NOT NULL AND a.ownerId = b.ownerId THEN a.ownerId
+                            WHEN a.ownerId IS NOT NULL AND assistant_messages.businessId IS NULL THEN a.ownerId
+                            WHEN a.ownerId IS NULL AND b.ownerId IS NOT NULL
+                                 AND assistant_messages.agentId IS NULL THEN b.ownerId
+                            ELSE NULL
+                        END
+                        FROM (SELECT ownerId FROM ai_agents WHERE id = assistant_messages.agentId) a
+                        LEFT JOIN (SELECT ownerId FROM businesses WHERE id = assistant_messages.businessId) b
+                    )
+                    WHERE agentId IS NOT NULL OR businessId IS NOT NULL
+                """.trimIndent())
+
+                // Quarantine ownership is intentionally not inferred from free-form payload.
+                db.query("PRAGMA foreign_key_check").use { cursor ->
+                    check(!cursor.moveToFirst()) { "Foreign key integrity check failed during migration 3 -> 4." }
+                }
+                db.query("PRAGMA integrity_check").use { cursor ->
+                    check(cursor.moveToFirst() && cursor.getString(0).equals("ok", ignoreCase = true)) {
+                        "SQLite integrity_check failed during migration 3 -> 4."
+                    }
+                }
+            }
+        }
+
         fun getInstance(context: Context): BizChefsDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -1262,7 +1398,7 @@ abstract class BizChefsDatabase : RoomDatabase() {
                     BizChefsDatabase::class.java,
                     "bizchefs_one_vault.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .addCallback(INTEGRITY_CALLBACK)
                     .build()
                     .also { INSTANCE = it }
