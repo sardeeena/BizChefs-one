@@ -123,7 +123,7 @@ interface BusinessTaskDao {
     @Query(
         """
         DELETE FROM business_tasks
-        WHERE id = :id AND (
+        WHERE id = :id AND ownerId = :ownerId AND (
             (
                 businessId IN (SELECT id FROM businesses WHERE ownerId = :ownerId)
                 AND (
@@ -212,9 +212,7 @@ interface NotificationDao {
     @Query(
         """
         UPDATE notifications SET isRead = 1
-        WHERE id = :id AND ownerId = :ownerId AND (
-            businessId IN (SELECT id FROM businesses WHERE ownerId = :ownerId)
-        )
+        WHERE id = :id AND ownerId = :ownerId
         """
     )
     suspend fun markRead(id: String, ownerId: String): Int
@@ -253,7 +251,7 @@ interface AutomationDao {
     @Query(
         """
         UPDATE automation_rules SET enabled = :enabled
-        WHERE id = :id AND (
+        WHERE id = :id AND ownerId = :ownerId
             businessId IN (SELECT id FROM businesses WHERE ownerId = :ownerId)
         )
         """
@@ -263,7 +261,7 @@ interface AutomationDao {
     @Query(
         """
         UPDATE automation_rules SET lastRunAt = :lastRunAt
-        WHERE id = :id AND (
+        WHERE id = :id AND ownerId = :ownerId
             businessId IN (SELECT id FROM businesses WHERE ownerId = :ownerId)
         )
         """
@@ -276,7 +274,7 @@ interface AutomationDao {
     @Query(
         """
         DELETE FROM automation_rules
-        WHERE id = :id AND (
+        WHERE id = :id AND ownerId = :ownerId
             businessId IN (SELECT id FROM businesses WHERE ownerId = :ownerId)
         )
         """
