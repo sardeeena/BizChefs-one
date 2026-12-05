@@ -61,6 +61,11 @@ android {
     compose = true
     buildConfig = true
   }
+  bundle {
+    language {
+      enableSplit = false
+    }
+  }
   testOptions {
     unitTests {
       isIncludeAndroidResources = true
