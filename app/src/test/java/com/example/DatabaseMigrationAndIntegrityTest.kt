@@ -134,7 +134,7 @@ class DatabaseMigrationAndIntegrityTest {
     }
 
     @Test
-    fun `migration 1 through 3 preserves valid rows across all 12 tables and invalidates legacy pending approvals`() = runTest {
+    fun `migration 1 through 4 preserves valid rows across all 12 tables and invalidates legacy pending approvals`() = runTest {
         val dbName = "migration_test_valid_v1_to_v2.db"
         val dbFile: File = context.getDatabasePath(dbName)
         val sqliteV1 = createEmptyV1Database(dbFile)
@@ -384,7 +384,7 @@ class DatabaseMigrationAndIntegrityTest {
     }
 
     @Test
-    fun `historical Room v2 database upgrades directly to v3 and preserves ledger and audit rows`() = runTest {
+    fun `historical Room v2 database upgrades through v3 to v4 and preserves ledger and audit rows`() = runTest {
         val dbName = "historical_v2_to_v3.db"
         val dbFile = context.getDatabasePath(dbName)
         dbFile.parentFile?.mkdirs()
