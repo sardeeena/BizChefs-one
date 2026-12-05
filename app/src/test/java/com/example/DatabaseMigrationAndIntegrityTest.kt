@@ -490,6 +490,7 @@ class DatabaseMigrationAndIntegrityTest {
 
         val migrated = Room.databaseBuilder(context, BizChefsDatabase::class.java, dbName)
             .addMigrations(BizChefsDatabase.MIGRATION_3_4)
+            .addCallback(BizChefsDatabase.INTEGRITY_CALLBACK)
             .allowMainThreadQueries()
             .build()
         try {
