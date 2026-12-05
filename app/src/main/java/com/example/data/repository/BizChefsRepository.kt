@@ -463,7 +463,7 @@ class BizChefsRepository(
                     status = AgentStatus.ACTIVE,
                     lastActiveAt = null,
                     createdAt = now
-                ).toEntity()
+                ).toEntity(session.ownerId)
             )
         }
     }
@@ -759,7 +759,7 @@ class BizChefsRepository(
                 createdAt = System.currentTimeMillis()
             )
             db.withTransaction {
-                db.businessTaskDao().upsert(task.toEntity())
+                db.businessTaskDao().upsert(task.toEntity(session.ownerId))
                 insertAuditInternal(
                     actorId = session.ownerId,
                     actorRole = UserRole.OWNER,
@@ -957,7 +957,7 @@ class BizChefsRepository(
                     severity = NotificationSeverity.WARNING,
                     isRead = false,
                     createdAt = now
-                ).toEntity()
+                ).toEntity(session.ownerId)
             )
             insertAuditInternal(
                 actorId = authorizedAgent.id,
@@ -1190,7 +1190,7 @@ class BizChefsRepository(
                         priority = TaskPriority.MEDIUM,
                         dueAt = now + 86_400_000L,
                         createdAt = now
-                    ).toEntity()
+                    ).toEntity(session.ownerId)
                 )
             }
             "AUTOMATION_NOTIFY_OWNER", "AUTOMATION_GENERATE_BRIEFING" -> {
@@ -1203,7 +1203,7 @@ class BizChefsRepository(
                         severity = NotificationSeverity.INFO,
                         isRead = false,
                         createdAt = now
-                    ).toEntity()
+                    ).toEntity(session.ownerId)
                 )
             }
             else -> throw UnsupportedOperationException("Unsupported approval action: ${req.actionType}")
@@ -1347,7 +1347,7 @@ class BizChefsRepository(
                     dueAt = now + 86_400_000L,
                     createdAt = now
                 )
-                db.businessTaskDao().upsert(task.toEntity())
+                db.businessTaskDao().upsert(task.toEntity(session.ownerId))
                 insertAuditInternal(
                     actorId = session.ownerId,
                     actorRole = UserRole.OWNER,
@@ -1473,7 +1473,7 @@ class BizChefsRepository(
                         kind = AssistantResponseKind.ACTION_REJECTED,
                         actionId = dbMsg.actionId,
                         createdAt = now
-                    ).toEntity()
+                    ).toEntity(session.ownerId)
                 )
                 insertAuditInternal(
                     actorId = session.ownerId,
@@ -1526,7 +1526,7 @@ class BizChefsRepository(
                 createdAt = System.currentTimeMillis()
             )
             db.withTransaction {
-                db.automationDao().upsertRule(rule.toEntity())
+                db.automationDao().upsertRule(rule.toEntity(session.ownerId))
                 insertAuditInternal(
                     actorId = session.ownerId,
                     actorRole = UserRole.OWNER,
@@ -1629,7 +1629,7 @@ class BizChefsRepository(
                         message = "Skipped: Rule is currently disabled.",
                         timestamp = now
                     )
-                    db.automationDao().insertLog(skipped.toEntity())
+                    db.automationDao().insertLog(skipped.toEntity(session.ownerId))
                     return@withAutomationIdempotencyLock Result.success(skipped)
                 }
 
@@ -1666,7 +1666,7 @@ class BizChefsRepository(
                     )
                     db.withTransaction {
                         check(db.automationDao().updateLastRun(dbRule.id, now, session.ownerId) == 1) { "Automation rule update failed." }
-                        db.automationDao().insertLog(queued.toEntity())
+                        db.automationDao().insertLog(queued.toEntity(session.ownerId))
                     }
                     return@withAutomationIdempotencyLock Result.success(queued)
                 }
@@ -1685,7 +1685,7 @@ class BizChefsRepository(
                         message = "Failed: External communication transport is not connected.",
                         timestamp = now
                     )
-                    db.automationDao().insertLog(failed.toEntity())
+                    db.automationDao().insertLog(failed.toEntity(session.ownerId))
                     return@withAutomationIdempotencyLock Result.success(failed)
                 }
 
@@ -1712,7 +1712,7 @@ class BizChefsRepository(
                                             priority = TaskPriority.MEDIUM,
                                             dueAt = now + 86_400_000L,
                                             createdAt = now
-                                        ).toEntity()
+                                        ).toEntity(session.ownerId)
                                     )
                                     "Created follow-up task in local workspace."
                                 }
@@ -1726,7 +1726,7 @@ class BizChefsRepository(
                                             severity = NotificationSeverity.INFO,
                                             isRead = false,
                                             createdAt = now
-                                        ).toEntity()
+                                        ).toEntity(session.ownerId)
                                     )
                                     "Owner alert recorded in dashboard notifications."
                                 }
@@ -1740,7 +1740,7 @@ class BizChefsRepository(
                                             severity = NotificationSeverity.INFO,
                                             isRead = false,
                                             createdAt = now
-                                        ).toEntity()
+                                        ).toEntity(session.ownerId)
                                     )
                                     "Generated local operational briefing notification."
                                 }
@@ -1759,7 +1759,7 @@ class BizChefsRepository(
                                 message = resultMsg,
                                 timestamp = now
                             )
-                            db.automationDao().insertLog(executed.toEntity())
+                            db.automationDao().insertLog(executed.toEntity(session.ownerId))
                             executed
                         }
                     } catch (cancelled: CancellationException) {
@@ -1781,7 +1781,7 @@ class BizChefsRepository(
                     message = "Failed after $attempts attempt(s): ${lastError?.message ?: "Unknown error"}",
                     timestamp = now
                 ).also { failedLog ->
-                    db.automationDao().insertLog(failedLog.toEntity())
+                    db.automationDao().insertLog(failedLog.toEntity(session.ownerId))
                 }
                 Result.success(finalLog)
             } catch (cancelled: CancellationException) {
@@ -1886,7 +1886,7 @@ class BizChefsRepository(
         } else {
             throw SecurityException("Assistant messages must be associated with an authorized agent.")
         }
-        db.assistantMessageDao().insert(message.toEntity())
+        db.assistantMessageDao().insert(message.toEntity(session.ownerId))
     }
 
     suspend fun clearConversation(conversationKey: String) {
@@ -2015,7 +2015,7 @@ class BizChefsRepository(
                 outcome = outcome.take(32),
                 details = AuthorizationGuard.scrubForAudit(details),
                 timestamp = System.currentTimeMillis()
-            ).toEntity()
+            ).toEntity(session.ownerId)
         )
     }
 
