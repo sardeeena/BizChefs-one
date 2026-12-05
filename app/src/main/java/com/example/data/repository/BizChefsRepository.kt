@@ -372,7 +372,7 @@ class BizChefsRepository(
         if (businessId != null) {
             AuthorizationGuard.requireBusinessOwnedAndActive(
                 session = session,
-                business = db.businessDao().getById(businessId)
+                business = db.businessDao().getByIdForOwner(businessId, session.ownerId)
             )
         }
         uiPreferences.setSelectedBusinessId(businessId)
@@ -456,7 +456,7 @@ class BizChefsRepository(
             val session = requireUnlockedSession()
             val biz = AuthorizationGuard.requireBusinessOwnedAndActive(
                 session = session,
-                business = db.businessDao().getById(businessId)
+                business = db.businessDao().getByIdForOwner(businessId, session.ownerId)
             )
             db.withTransaction {
                 db.businessDao().deactivate(biz.id, session.ownerId)
@@ -485,11 +485,11 @@ class BizChefsRepository(
             val session = requireUnlockedSession()
             val biz = AuthorizationGuard.requireBusinessOwnedAndActive(
                 session = session,
-                business = db.businessDao().getById(businessId),
+                business = db.businessDao().getByIdForOwner(businessId, session.ownerId),
                 allowInactive = true
             )
-            val finCount = db.financialRecordDao().countForBusiness(businessId)
-            val auditCount = db.auditEventDao().countForBusiness(businessId)
+            val finCount = db.financialRecordDao().countForBusinessForOwner(businessId, session.ownerId)
+            val auditCount = db.auditEventDao().countForBusinessForOwner(businessId, session.ownerId)
             if (finCount > 0 || auditCount > 0) {
                 logAudit(
                     actorId = session.ownerId,
@@ -523,7 +523,7 @@ class BizChefsRepository(
             val session = requireUnlockedSession()
             val business = AuthorizationGuard.requireBusinessOwnedAndActive(
                 session = session,
-                business = db.businessDao().getById(businessId)
+                business = db.businessDao().getByIdForOwner(businessId, session.ownerId)
             )
             val cleanName = fullName.trim()
             require(cleanName.length in 2..80) { "Member name must be 2–80 characters." }
@@ -573,7 +573,7 @@ class BizChefsRepository(
             val scopedPermissions = if (businessId != null) {
                 AuthorizationGuard.requireBusinessOwnedAndActive(
                     session = session,
-                    business = db.businessDao().getById(businessId)
+                    business = db.businessDao().getByIdForOwner(businessId, session.ownerId)
                 )
                 permissions - AgentPermission.CROSS_BUSINESS_READ
             } else {
@@ -615,7 +615,7 @@ class BizChefsRepository(
     suspend fun toggleAgentStatus(agentId: String): Result<Unit> {
         return try {
             val session = requireUnlockedSession()
-            val agent = db.aiAgentDao().getById(agentId)
+            val agent = db.aiAgentDao().getByIdForOwner(agentId, session.ownerId)
                 ?: return Result.failure(IllegalArgumentException("Agent not found."))
             if (agent.ownerId != session.ownerId) {
                 logAudit(
@@ -665,12 +665,12 @@ class BizChefsRepository(
             if (businessId != null) {
                 AuthorizationGuard.requireBusinessOwnedAndActive(
                     session = session,
-                    business = db.businessDao().getById(businessId)
+                    business = db.businessDao().getByIdForOwner(businessId, session.ownerId)
                 )
             }
 
             if (assignedAgentId != null) {
-                val agentEntity = db.aiAgentDao().getById(assignedAgentId)
+                val agentEntity = db.aiAgentDao().getByIdForOwner(assignedAgentId, session.ownerId)
                 AuthorizationGuard.requireAgentAuthorized(
                     session = session,
                     agent = agentEntity,
@@ -724,12 +724,12 @@ class BizChefsRepository(
     suspend fun updateTaskStatus(taskId: String, status: TaskStatus): Result<Unit> {
         return try {
             val session = requireUnlockedSession()
-            val task = db.businessTaskDao().getById(taskId)
+            val task = db.businessTaskDao().getByIdForOwner(taskId, session.ownerId)
                 ?: return Result.failure(IllegalArgumentException("Task not found."))
             if (task.businessId != null) {
                 AuthorizationGuard.requireBusinessOwnedAndActive(
                     session = session,
-                    business = db.businessDao().getById(task.businessId),
+                    business = db.businessDao().getByIdForOwner(task.businessId, session.ownerId),
                     allowInactive = true
                 )
             }
@@ -774,7 +774,7 @@ class BizChefsRepository(
             val session = requireUnlockedSession()
             val biz = AuthorizationGuard.requireBusinessOwnedAndActive(
                 session = session,
-                business = db.businessDao().getById(businessId)
+                business = db.businessDao().getByIdForOwner(businessId, session.ownerId)
             )
             val cleanTitle = title.trim()
             require(cleanTitle.length in 2..120) { "Entry description must be 2–120 characters." }
@@ -832,10 +832,10 @@ class BizChefsRepository(
         if (businessId != null) {
             AuthorizationGuard.requireBusinessOwnedAndActive(
                 session = session,
-                business = db.businessDao().getById(businessId)
+                business = db.businessDao().getByIdForOwner(businessId, session.ownerId)
             )
         }
-        val dbAgent = db.aiAgentDao().getById(agent.id)
+        val dbAgent = db.aiAgentDao().getByIdForOwner(agent.id, session.ownerId)
         val requiredPerm = requiredPermissionForActionType(actionType)
         val authorizedAgent = AuthorizationGuard.requireAgentAuthorized(
             session = session,
@@ -850,7 +850,7 @@ class BizChefsRepository(
             // approval until its owning agent and exact target scope are verified.
             // Otherwise a caller from another owner could retrieve another owner's
             // approval payload/summary by reusing a known action identifier.
-            val existingAgent = db.aiAgentDao().getById(existingByAction.agentId)
+            val existingAgent = db.aiAgentDao().getByIdForOwner(existingByAction.agentId, session.ownerId)
             if (existingAgent == null || existingAgent.ownerId != session.ownerId) {
                 throw SecurityException("Approval action identifier is already assigned.")
             }
@@ -914,12 +914,12 @@ class BizChefsRepository(
             val session = requireUnlockedSession()
             loadedOwnerId = session.ownerId
             val outcomeError: Exception? = db.withTransaction {
-                val req = db.approvalRequestDao().getById(approvalId)
+                val req = db.approvalRequestDao().getByIdForOwner(approvalId, session.ownerId)
                     ?: return@withTransaction IllegalArgumentException("Approval request not found.")
                 loadedBusinessId = req.businessId
                 // A nullable businessId represents an owner-level record, not an unowned
                 // approval. Verify its agent before ANY transition (including reject/expire).
-                val requestAgent = db.aiAgentDao().getById(req.agentId)
+                val requestAgent = db.aiAgentDao().getByIdForOwner(req.agentId, session.ownerId)
                 if (requestAgent == null || requestAgent.ownerId != session.ownerId) {
                     return@withTransaction SecurityException("Cross-tenant approval access denied.")
                 }
@@ -927,7 +927,7 @@ class BizChefsRepository(
                     try {
                         AuthorizationGuard.requireBusinessOwnedAndActive(
                             session = session,
-                            business = db.businessDao().getById(req.businessId)
+                            business = db.businessDao().getByIdForOwner(req.businessId, session.ownerId)
                         )
                     } catch (cancelled: CancellationException) {
                         throw cancelled
@@ -947,8 +947,9 @@ class BizChefsRepository(
                     return@withTransaction IllegalStateException("Approval request is already ${req.status}.")
                 }
                 if (req.actionId.startsWith("legacy_act_") || req.payloadHash.startsWith("legacy_unhashed_")) {
-                    db.approvalRequestDao().resolveIfPending(
+                    db.approvalRequestDao().resolveIfPendingForOwner(
                         id = approvalId,
+                        ownerId = session.ownerId,
                         newStatus = ApprovalStatus.EXPIRED.name,
                         resolvedAt = nowEpochMs,
                         resolvedBy = session.ownerId,
@@ -967,8 +968,9 @@ class BizChefsRepository(
                     )
                 }
                 if (nowEpochMs > req.expiresAt) {
-                    db.approvalRequestDao().resolveIfPending(
+                    db.approvalRequestDao().resolveIfPendingForOwner(
                         id = approvalId,
+                        ownerId = session.ownerId,
                         newStatus = ApprovalStatus.EXPIRED.name,
                         resolvedAt = nowEpochMs,
                         resolvedBy = session.ownerId,
@@ -1000,8 +1002,9 @@ class BizChefsRepository(
                 }
 
                 if (!approved) {
-                    val rows = db.approvalRequestDao().resolveIfPending(
+                    val rows = db.approvalRequestDao().resolveIfPendingForOwner(
                         id = approvalId,
+                        ownerId = session.ownerId,
                         newStatus = ApprovalStatus.REJECTED.name,
                         resolvedAt = nowEpochMs,
                         resolvedBy = session.ownerId,
@@ -1022,7 +1025,7 @@ class BizChefsRepository(
                 }
 
                 // Re-verify agent status, business isolation, and permission at execution time
-                val agentEntity = db.aiAgentDao().getById(req.agentId)
+                val agentEntity = db.aiAgentDao().getByIdForOwner(req.agentId, session.ownerId)
                 val requiredPerm = requiredPermissionForActionType(req.actionType)
                 try {
                     AuthorizationGuard.requireAgentAuthorized(
@@ -1060,7 +1063,7 @@ class BizChefsRepository(
                     )
                 }
 
-                val rows = db.approvalRequestDao().resolveIfPending(
+                val rows = db.approvalRequestDao().resolveIfPendingForOwner(
                     id = approvalId,
                     newStatus = ApprovalStatus.APPROVED.name,
                     resolvedAt = nowEpochMs,
@@ -1255,11 +1258,11 @@ class BizChefsRepository(
                 if (targetBizId != null) {
                     AuthorizationGuard.requireBusinessOwnedAndActive(
                         session = session,
-                        business = db.businessDao().getById(targetBizId)
+                        business = db.businessDao().getByIdForOwner(targetBizId, session.ownerId)
                     )
                 }
 
-                val dbAgent = db.aiAgentDao().getById(agent.id)
+                val dbAgent = db.aiAgentDao().getByIdForOwner(agent.id, session.ownerId)
                 val authorizedAgent = AuthorizationGuard.requireAgentAuthorized(
                     session = session,
                     agent = dbAgent,
@@ -1357,7 +1360,7 @@ class BizChefsRepository(
 
                 val agentId = dbMsg.agentId
                     ?: return@withTransaction SecurityException("Prepared action has no verifiable agent.")
-                val agent = db.aiAgentDao().getById(agentId)
+                val agent = db.aiAgentDao().getByIdForOwner(agentId, session.ownerId)
                     ?: return@withTransaction SecurityException("Prepared action agent no longer exists.")
                 if (agent.ownerId != session.ownerId) {
                     return@withTransaction SecurityException("Cross-tenant prepared action access denied.")
@@ -1377,7 +1380,7 @@ class BizChefsRepository(
                 if (dbMsg.businessId != null) {
                     AuthorizationGuard.requireBusinessOwnedAndActive(
                         session = session,
-                        business = db.businessDao().getById(dbMsg.businessId),
+                        business = db.businessDao().getByIdForOwner(dbMsg.businessId, session.ownerId),
                         allowInactive = true
                     )
                 }
@@ -1441,7 +1444,7 @@ class BizChefsRepository(
             if (businessId != null) {
                 AuthorizationGuard.requireBusinessOwnedAndActive(
                     session = session,
-                    business = db.businessDao().getById(businessId)
+                    business = db.businessDao().getByIdForOwner(businessId, session.ownerId)
                 )
             }
             val rule = AutomationRule(
@@ -1484,7 +1487,7 @@ class BizChefsRepository(
             if (rule.businessId != null) {
                 AuthorizationGuard.requireBusinessOwnedAndActive(
                     session = session,
-                    business = db.businessDao().getById(rule.businessId),
+                    business = db.businessDao().getByIdForOwner(rule.businessId, session.ownerId),
                     allowInactive = true
                 )
             }
@@ -1525,7 +1528,7 @@ class BizChefsRepository(
                 dbRule.businessId?.let { businessId ->
                     AuthorizationGuard.requireBusinessOwnedAndActive(
                         session = session,
-                        business = db.businessDao().getById(businessId)
+                        business = db.businessDao().getByIdForOwner(businessId, session.ownerId)
                     )
                 }
 
@@ -1536,7 +1539,7 @@ class BizChefsRepository(
                     duplicate.businessId?.let { businessId ->
                         AuthorizationGuard.requireBusinessOwnedAndActive(
                             session = session,
-                            business = db.businessDao().getById(businessId)
+                            business = db.businessDao().getByIdForOwner(businessId, session.ownerId)
                         )
                     }
                     return@withAutomationIdempotencyLock Result.success(duplicate.toDomain())
@@ -1781,7 +1784,7 @@ class BizChefsRepository(
         if (notif.businessId != null) {
             AuthorizationGuard.requireBusinessOwnedAndActive(
                 session = session,
-                business = db.businessDao().getById(notif.businessId),
+                business = db.businessDao().getByIdForOwner(notif.businessId, session.ownerId),
                 allowInactive = true
             )
         }
@@ -1793,12 +1796,12 @@ class BizChefsRepository(
         if (message.businessId != null) {
             AuthorizationGuard.requireBusinessOwnedAndActive(
                 session = session,
-                business = db.businessDao().getById(message.businessId),
+                business = db.businessDao().getByIdForOwner(message.businessId, session.ownerId),
                 allowInactive = true
             )
         }
         if (message.agentId != null) {
-            val ag = db.aiAgentDao().getById(message.agentId)
+            val ag = db.aiAgentDao().getByIdForOwner(message.agentId, session.ownerId)
                 ?: throw IllegalArgumentException("AI agent not found.")
             if (ag.ownerId != session.ownerId) {
                 throw SecurityException("Cross-tenant assistant message write denied.")
@@ -1835,7 +1838,7 @@ class BizChefsRepository(
             messages.forEach { message ->
                 val agentId = message.agentId
                     ?: throw SecurityException("Conversation ownership cannot be verified.")
-                val agent = db.aiAgentDao().getById(agentId)
+                val agent = db.aiAgentDao().getByIdForOwner(agentId, session.ownerId)
                     ?: throw SecurityException("Conversation agent no longer exists.")
                 if (agent.ownerId != session.ownerId ||
                     (agent.businessId != null && agent.businessId != message.businessId)
@@ -1855,7 +1858,7 @@ class BizChefsRepository(
                 if (message.businessId != null) {
                     AuthorizationGuard.requireBusinessOwnedAndActive(
                         session = session,
-                        business = db.businessDao().getById(message.businessId),
+                        business = db.businessDao().getByIdForOwner(message.businessId, session.ownerId),
                         allowInactive = true
                     )
                 }
@@ -1875,7 +1878,7 @@ class BizChefsRepository(
     suspend fun recordAgentUsage(agentId: String) {
         val session = vault.sessionFlow.first()
         if (!session.isUnlocked) return
-        val agent = db.aiAgentDao().getById(agentId) ?: return
+        val agent = db.aiAgentDao().getByIdForOwner(agentId, session.ownerId) ?: return
         if (agent.ownerId == session.ownerId) {
             db.aiAgentDao().updateLastActive(agentId, session.ownerId, System.currentTimeMillis())
         }
@@ -1902,7 +1905,7 @@ class BizChefsRepository(
             }
             UserRole.OPERATOR -> {
                 AuthorizationGuard.requireUnlockedOwner(session)
-                val agent = db.aiAgentDao().getById(actorId)
+                val agent = db.aiAgentDao().getByIdForOwner(actorId, session.ownerId)
                     ?: throw SecurityException("Audit operator identity is not a registered agent.")
                 if (agent.ownerId != session.ownerId) {
                     throw SecurityException("Cross-tenant audit actor attribution denied.")
@@ -1921,7 +1924,7 @@ class BizChefsRepository(
         val safeBusinessId = if (businessId == null) {
             null
         } else {
-            val target = db.businessDao().getById(businessId)
+            val target = db.businessDao().getByIdForOwner(businessId, session.ownerId)
             if (target?.ownerId == session.ownerId) businessId
             else if (outcome == "DENIED") null
             else throw SecurityException("Audit event cannot be attached to a foreign business.")
@@ -1941,7 +1944,7 @@ class BizChefsRepository(
         // unowned audit row rather than making it visible to whichever owner unlocks later.
         val ownerId = when (actorRole) {
             UserRole.OWNER -> actorId.takeIf { it.isNotBlank() }
-            UserRole.OPERATOR -> db.aiAgentDao().getById(actorId)?.ownerId
+            UserRole.OPERATOR -> db.aiAgentDao().getByIdForOwner(actorId, session.ownerId)?.ownerId
             else -> null
         } ?: return
         db.auditEventDao().insert(
