@@ -1572,16 +1572,26 @@ class BizChefsRepository(
                 val dbRule = db.automationDao().getRuleById(rule.id)?.toDomain()
                     ?: return@withAutomationIdempotencyLock Result.failure(IllegalArgumentException("Automation rule not found."))
 
-                if (dbRule.businessId != null) {
-                    AuthorizationGuard.requireBusinessOwnedAndActive(
-                        session = session,
-                        business = db.businessDao().getById(dbRule.businessId)
+                // Room v3 cannot prove ownership of owner-level (null-business)
+                // automation rules. Keep them non-executable until v4 persists ownerId.
+                val targetBusinessId = dbRule.businessId
+                    ?: return@withAutomationIdempotencyLock Result.failure(
+                        SecurityException("Owner attribution is unavailable for this automation rule.")
                     )
-                }
+                AuthorizationGuard.requireBusinessOwnedAndActive(
+                    session = session,
+                    business = db.businessDao().getById(targetBusinessId)
+                )
 
-                // Idempotency guard against duplicate trigger dispatch
+                // Idempotency keys are globally unique in v3. Never return a log
+                // belonging to a different rule or scope when a key is reused.
                 val duplicate = db.automationDao().findLogByIdempotencyKey(idempotencyKey)
                 if (duplicate != null) {
+                    if (duplicate.ruleId != dbRule.id || duplicate.businessId != dbRule.businessId) {
+                        return@withAutomationIdempotencyLock Result.failure(
+                            SecurityException("Automation idempotency key is already assigned.")
+                        )
+                    }
                     return@withAutomationIdempotencyLock Result.success(duplicate.toDomain())
                 }
 
@@ -1763,33 +1773,13 @@ class BizChefsRepository(
     }
 
     suspend fun saveChannelConfig(channel: CommunicationChannel, account: String, connected: Boolean): Result<Unit> {
-        return try {
-            val session = requireUnlockedSession()
-            val cleanAccount = account.trim().take(120)
-            db.withTransaction {
-                db.channelConfigDao().upsert(
-                    ChannelConfigEntity(
-                        channelName = channel.name,
-                        configuredAccount = cleanAccount,
-                        connected = connected,
-                        updatedAt = System.currentTimeMillis()
-                    )
-                )
-                insertAuditInternal(
-                    actorId = session.ownerId,
-                    actorRole = UserRole.OWNER,
-                    businessId = null,
-                    action = "COMMS_CHANNEL_UPDATED",
-                    outcome = "SUCCESS",
-                    details = "${channel.titleEn} configuration updated (ready=$connected)"
-                )
-            }
-            Result.success(Unit)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+        // Room v3 channel_configs has no ownerId and uses channelName as a global
+        // primary key. A write here could replace another owner's configuration.
+        // Keep writes disabled until the owner-scoped v4 schema is installed.
+        requireUnlockedSession()
+        return Result.failure(
+            SecurityException("Channel configuration is temporarily unavailable until owner-scoped storage is installed.")
+        )
     }
 
     suspend fun recordNativeHandoffLaunched(channel: CommunicationChannel) {
