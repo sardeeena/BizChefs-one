@@ -79,7 +79,7 @@ class DaoConflictSafetyTest {
             assertConstraint {
                 db.notificationDao().upsert(NotificationEntity("notification_a", "business_a", "Overwritten", "Body", "INFO", false, 2, "owner_a"))
             }
-            assertEquals("Original", db.notificationDao().getById("notification_a")!!.title)
+            assertEquals("Original", db.notificationDao().getByIdForOwner("notification_a", "owner_a")!!.title)
 
             db.businessMemberDao().upsert(BusinessMemberEntity("member_a", "business_a", "Original Member", "", "OPERATOR", false, 1))
             assertConstraint {
