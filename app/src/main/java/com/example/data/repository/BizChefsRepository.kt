@@ -193,23 +193,21 @@ class BizChefsRepository(
         if (!ownsTarget) emptyList() else members.map { it.toDomain() }
     }
 
-    fun observeConversation(conversationKey: String): Flow<List<AssistantMessage>> = combine(
-        sessionFlow,
-        allOwnedBusinessIdsFlow,
-        agentsFlow,
-        db.assistantMessageDao().observeConversationForOwner(conversationKey, session.ownerId)
-    ) { session, ownedIds, ownedAgents, messages ->
-        if (!session.isUnlocked) emptyList()
-        else {
-            val ownedAgentsById = ownedAgents.associateBy { it.id }
-            messages.filter { message ->
-                val agent = message.agentId?.let(ownedAgentsById::get)
-                (message.businessId == null || message.businessId in ownedIds) &&
-                    agent != null &&
-                    (agent.businessId == null || agent.businessId == message.businessId)
-            }.map { it.toDomain() }
+    fun observeConversation(conversationKey: String): Flow<List<AssistantMessage>> =
+        sessionFlow.flatMapLatest { session ->
+            if (!session.isUnlocked || session.ownerId.isBlank()) flowOf(emptyList())
+            else db.assistantMessageDao()
+                .observeConversationForOwner(conversationKey, session.ownerId)
+                .map { messages ->
+                    messages.filter { message ->
+                        val agent = message.agentId?.let { db.aiAgentDao().getById(it) }
+                        agent != null &&
+                            agent.ownerId == session.ownerId &&
+                            (message.businessId == null || db.businessDao().getById(message.businessId)?.ownerId == session.ownerId) &&
+                            (agent.businessId == null || agent.businessId == message.businessId)
+                    }.map { it.toDomain() }
+                }
         }
-    }
 
     suspend fun initializeOwner(name: String, email: String, pin: String): Result<OwnerSession> {
         val cleanName = name.trim()
