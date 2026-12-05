@@ -147,26 +147,28 @@ jobs:
           gradle-version: 9.3.1
 
       # Ephemeral CI-only key: never use it to publish or update the production app.
-      - name: Generate ephemeral CI signing key
+      # One password for both JKS and private key; validate access before invoking Gradle.
+      - name: Build R8-minified release APK and AAB with ephemeral CI key
         env:
-          STORE_PASSWORD: ci-only-store-password
-          KEY_PASSWORD: ci-only-key-password
+          STORE_PASSWORD: ci-only-password
+          KEY_PASSWORD: ci-only-password
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
         run: |
+          set -euo pipefail
           keytool -genkeypair -v \
             -keystore "$KEYSTORE_PATH" \
+            -storetype JKS \
             -storepass "$STORE_PASSWORD" \
             -alias upload \
             -keypass "$KEY_PASSWORD" \
             -keyalg RSA -keysize 2048 -validity 2 \
             -dname "CN=CI Only,O=BizChefs One,C=EG"
-
-      - name: Build R8-minified release APK and AAB
-        env:
-          STORE_PASSWORD: ci-only-store-password
-          KEY_PASSWORD: ci-only-key-password
-          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
-        run: gradle :app:assembleRelease :app:bundleRelease
+          keytool -certreq \
+            -keystore "$KEYSTORE_PATH" \
+            -storepass "$STORE_PASSWORD" \
+            -keypass "$KEY_PASSWORD" \
+            -alias upload -file "$RUNNER_TEMP/ci-upload.csr"
+          gradle :app:assembleRelease :app:bundleRelease
 
       - name: Verify release artifacts, R8, signature and 16 KB alignment
         shell: bash
