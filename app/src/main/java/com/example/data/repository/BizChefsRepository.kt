@@ -898,6 +898,19 @@ class BizChefsRepository(
 
         val existingByAction = db.approvalRequestDao().getByActionId(actionId)
         if (existingByAction != null) {
+            // actionId is globally unique in the v3 schema. Never return an existing
+            // approval until its owning agent and exact target scope are verified.
+            // Otherwise a caller from another owner could retrieve another owner's
+            // approval payload/summary by reusing a known action identifier.
+            val existingAgent = db.aiAgentDao().getById(existingByAction.agentId)
+            if (existingAgent == null || existingAgent.ownerId != session.ownerId) {
+                throw SecurityException("Approval action identifier is already assigned.")
+            }
+            if (existingByAction.agentId != authorizedAgent.id ||
+                existingByAction.businessId != businessId
+            ) {
+                throw SecurityException("Approval action identifier does not match this request.")
+            }
             return existingByAction.toDomain()
         }
 
