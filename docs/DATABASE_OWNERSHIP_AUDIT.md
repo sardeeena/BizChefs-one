@@ -36,7 +36,11 @@ Do not add a second owner workspace to an existing vault without a separately de
 - Audit rows with system actors require a defined owner-attribution rule; actor strings alone are not a foreign key.
 - Channel configurations remain globally keyed in Room v3. PR #26 disables their repository reads and writes until an owner-scoped v4 table is installed; the v4 migration must preserve the legacy row without assigning it to an owner.
 
-## Safe v4 design requirements — not yet applied
+## Safe v4 design requirements — implementation contract
+
+The detailed, table-by-table migration and verification contract is maintained in [`ROOM_V4_MIGRATION_CONTRACT.md`](ROOM_V4_MIGRATION_CONTRACT.md). It is a design artifact only; no v4 entity, migration, DAO, repository, or fresh-install schema change has been applied yet.
+
+
 
 A v4 migration must not guess the owner of an ambiguous historical row. Before implementation:
 
