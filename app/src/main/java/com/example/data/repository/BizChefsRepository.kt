@@ -8,7 +8,6 @@ import com.example.security.AuthorizationGuard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -72,15 +71,6 @@ class BizChefsRepository(
     internal var approvalExecutionHookForTesting: ((ApprovalRequestEntity) -> Unit)? = null
 
     val sessionFlow: Flow<OwnerSession> = vault.sessionFlow
-
-    private val allOwnedBusinessIdsFlow: Flow<Set<String>> = sessionFlow.flatMapLatest { session ->
-        if (!session.isUnlocked || session.ownerId.isBlank()) {
-            flowOf(emptySet())
-        } else {
-            db.businessDao().observeAllBusinessIdsForOwner(session.ownerId)
-                .map { it.toSet() }
-        }
-    }
 
     val businessesFlow: Flow<List<Business>> = sessionFlow.flatMapLatest { session ->
         if (!session.isUnlocked || session.ownerId.isBlank()) {
@@ -734,7 +724,7 @@ class BizChefsRepository(
                 )
             }
             if (task.assignedAgentId != null) {
-                val assignedAgent = db.aiAgentDao().getById(task.assignedAgentId)
+                val assignedAgent = db.aiAgentDao().getByIdForOwner(task.assignedAgentId, session.ownerId)
                     ?: return Result.failure(IllegalStateException("Assigned agent no longer exists."))
                 if (assignedAgent.ownerId != session.ownerId) {
                     return Result.failure(SecurityException("Cross-tenant task modification denied."))
@@ -844,16 +834,11 @@ class BizChefsRepository(
             requiredPermission = requiredPerm
         )
 
-        val existingByAction = db.approvalRequestDao().getByActionId(actionId)
+        val existingByAction = db.approvalRequestDao().getByActionIdForOwner(actionId, session.ownerId)
+        if (existingByAction == null && db.approvalRequestDao().actionIdExists(actionId)) {
+            throw SecurityException("Approval action identifier is already assigned.")
+        }
         if (existingByAction != null) {
-            // actionId is globally unique in the v3 schema. Never return an existing
-            // approval until its owning agent and exact target scope are verified.
-            // Otherwise a caller from another owner could retrieve another owner's
-            // approval payload/summary by reusing a known action identifier.
-            val existingAgent = db.aiAgentDao().getByIdForOwner(existingByAction.agentId, session.ownerId)
-            if (existingAgent == null || existingAgent.ownerId != session.ownerId) {
-                throw SecurityException("Approval action identifier is already assigned.")
-            }
             if (existingByAction.agentId != authorizedAgent.id ||
                 existingByAction.businessId != businessId
             ) {
