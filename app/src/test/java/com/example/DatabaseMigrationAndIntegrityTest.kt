@@ -480,6 +480,12 @@ class DatabaseMigrationAndIntegrityTest {
         legacy.execSQL("INSERT INTO automation_logs VALUES ('log_v3', 'rule_v3', 'Rule', 'biz_v3', 'idem_v3', 'EXECUTED', 1, 1, 'log payload', 1)")
         legacy.execSQL("INSERT INTO assistant_messages VALUES ('message_v3', 'biz_biz_v3_agent_v3', 'AI', 'agent_v3', 'Operator', 'biz_v3', 'message payload', 'ANSWER', NULL, NULL, NULL, NULL, NULL, 0, 1)")
         legacy.execSQL("INSERT INTO channel_configs VALUES ('WHATSAPP', '+201000000000', 1, 1)")
+        legacy.execSQL("INSERT INTO owner_workspaces VALUES ('owner_v3b', 'Other Owner', 1, 1)")
+        legacy.execSQL("INSERT INTO businesses VALUES ('biz_v3b', 'owner_v3b', 'Other Business', 'Cafe', 'EGP', '', 1, 1)")
+        legacy.execSQL("INSERT INTO ai_agents VALUES ('agent_v3b', 'owner_v3b', 'biz_v3b', 'Other Operator', 'OPERATIONS_MANAGER', '', 'CREATE_TASKS', 1, 'ACTIVE', NULL, 1)")
+        legacy.execSQL("INSERT INTO business_tasks VALUES ('task_conflict', 'biz_v3', 'agent_v3b', 'Conflicting task', '', 'PENDING', 'LOW', 2, 1)")
+        legacy.execSQL("INSERT INTO assistant_messages VALUES ('message_conflict', 'biz_biz_v3_agent_v3b', 'AI', 'agent_v3b', 'Other Operator', 'biz_v3', 'conflicting message', 'ANSWER', NULL, NULL, NULL, NULL, NULL, 0, 1)")
+        legacy.execSQL("INSERT INTO automation_logs VALUES ('log_conflict', 'rule_v3', 'Rule', 'biz_v3b', 'idem_conflict', 'FAILED', 1, 0, 'conflicting log', 1)")
         legacy.close()
 
         val migrated = Room.databaseBuilder(context, BizChefsDatabase::class.java, dbName)
@@ -509,6 +515,21 @@ class DatabaseMigrationAndIntegrityTest {
             }
             assertThrowsFkConstraint {
                 db.execSQL("INSERT INTO notifications(id, businessId, title, body, severity, isRead, createdAt, ownerId) VALUES ('bad_owner', 'biz_v3', 'Bad', '', 'INFO', 0, 2, 'owner_missing')")
+            }
+            listOf("task_conflict", "message_conflict", "log_conflict").forEach { rowId ->
+                val table = when (rowId) {
+                    "task_conflict" -> "business_tasks"
+                    "message_conflict" -> "assistant_messages"
+                    else -> "automation_logs"
+                }
+                db.query("SELECT ownerId FROM `$table` WHERE id = ?", arrayOf(rowId)).use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertTrue("Conflicting $table row must remain unattributed", cursor.isNull(0))
+                }
+                db.query("SELECT COUNT(*) FROM legacy_quarantine WHERE sourceRowId = ?", arrayOf(rowId)).use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals("Conflicting row must have a full quarantine snapshot", 1, cursor.getInt(0))
+                }
             }
             db.query("PRAGMA foreign_key_check").use { assertEquals(0, it.count) }
             db.query("PRAGMA integrity_check").use { cursor ->
