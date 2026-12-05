@@ -1640,16 +1640,38 @@ abstract class BizChefsDatabase : RoomDatabase() {
                         WHEN actorRole = 'OPERATOR' THEN (
                             SELECT a.ownerId FROM ai_agents a
                             WHERE a.id = audit_events.actorId
-                              AND (audit_events.businessId IS NULL OR EXISTS (
-                                  SELECT 1 FROM businesses b
-                                  WHERE b.id = audit_events.businessId
-                                    AND b.ownerId = a.ownerId
-                                    AND (a.businessId IS NULL OR a.businessId = b.id)
-                              ))
+                              AND (
+                                  (a.businessId IS NULL AND audit_events.businessId IS NULL)
+                                  OR (audit_events.businessId IS NOT NULL AND EXISTS (
+                                      SELECT 1 FROM businesses b
+                                      WHERE b.id = audit_events.businessId
+                                        AND b.ownerId = a.ownerId
+                                        AND (a.businessId IS NULL OR a.businessId = b.id)
+                                  ))
+                              )
                         )
                         ELSE NULL
                     END
                     WHERE actorRole IN ('OWNER', 'OPERATOR')
+                """.trimIndent())
+
+                db.execSQL("""
+                    INSERT OR IGNORE INTO legacy_quarantine
+                        (id, sourceTable, sourceRowId, missingParentTable, missingParentId,
+                         resolution, reason, rawRowPayload, quarantinedAt, ownerId)
+                    SELECT 'v4_owner_conflict_audit_missing_business_' || e.id,
+                           'audit_events', e.id, 'owner_attribution', a.businessId,
+                           'QUARANTINED',
+                           'Business-scoped operator audit event has no matching business relation',
+                           'id=' || e.id || ';actorId=' || e.actorId || ';actorRole=' || e.actorRole ||
+                           ';businessId=<null>;action=' || e.action || ';outcome=' || e.outcome ||
+                           ';details=' || e.details || ';timestamp=' || e.timestamp,
+                           e.timestamp, NULL
+                    FROM audit_events e
+                    JOIN ai_agents a ON a.id = e.actorId
+                    WHERE e.actorRole = 'OPERATOR'
+                      AND e.businessId IS NULL
+                      AND a.businessId IS NOT NULL
                 """.trimIndent())
 
                 // Automation logs inherit ownership only when rule/business IDs agree.
