@@ -1091,7 +1091,7 @@ class BizChefsRepository(
                     return@withTransaction IllegalStateException("Approval request was already resolved concurrently.")
                 }
 
-                executeApprovedActionInternal(req, nowEpochMs)
+                executeApprovedActionInternal(req, nowEpochMs, session.ownerId)
                 approvalExecutionHookForTesting?.invoke(req)
 
                 insertAuditInternal(
@@ -1128,7 +1128,7 @@ class BizChefsRepository(
         }
     }
 
-    private suspend fun executeApprovedActionInternal(req: ApprovalRequestEntity, now: Long) {
+    private suspend fun executeApprovedActionInternal(req: ApprovalRequestEntity, now: Long, ownerId: String) {
         when (req.actionType) {
             "CREATE_TASK", "AUTOMATION_CREATE_TASK" -> {
                 db.businessTaskDao().upsert(
@@ -1142,7 +1142,7 @@ class BizChefsRepository(
                         priority = TaskPriority.MEDIUM,
                         dueAt = now + 86_400_000L,
                         createdAt = now
-                    ).toEntity(session.ownerId)
+                    ).toEntity(ownerId)
                 )
             }
             "AUTOMATION_NOTIFY_OWNER", "AUTOMATION_GENERATE_BRIEFING" -> {
@@ -1155,7 +1155,7 @@ class BizChefsRepository(
                         severity = NotificationSeverity.INFO,
                         isRead = false,
                         createdAt = now
-                    ).toEntity(session.ownerId)
+                    ).toEntity(ownerId)
                 )
             }
             else -> throw UnsupportedOperationException("Unsupported approval action: ${req.actionType}")
