@@ -1,6 +1,6 @@
 # Room v4 ownership migration — implementation contract
 
-**Status:** design and safety gate; no v4 schema or migration has been applied yet.  
+**Status:** implementation in progress on PR #27; Room v4 entities, the v3→v4 migration, channel table rebuild, owner-qualified DAO paths, repository owner propagation, and SQLite owner guards are present in the feature branch. This is not merge-ready: complete DAO/repository audit, trigger and migration tests, generated v4 schema export, fresh-install SQL, and green full CI remain release gates.  
 **Baseline:** Room v3, 14 entities.  
 **Product constraint:** BizChefs One remains a single-active-owner local vault. This migration does not add multi-owner UI, cloud sync, or shared workspaces.
 
