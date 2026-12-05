@@ -41,7 +41,7 @@ def main() -> None:
     callback_source = source[start:end]
     trigger_sql = [
         textwrap.dedent(statement).strip()
-        for statement in re.findall(r'"""(.*?)"""\\.trimIndent\\(\\)', callback_source, re.S)
+        for statement in re.findall(r'"""(.*?)"""\.trimIndent\(\)', callback_source, re.S)
     ]
     create_triggers = [s for s in trigger_sql if re.match(r"CREATE TRIGGER", s, re.I)]
     required = {
@@ -57,7 +57,7 @@ def main() -> None:
     }
     trigger_names = set()
     for statement in create_triggers:
-        match = re.search(r"CREATE TRIGGER IF NOT EXISTS\\s+([A-Za-z0-9_]+)", statement, re.I)
+        match = re.search(r"CREATE TRIGGER IF NOT EXISTS\s+([A-Za-z0-9_]+)", statement, re.I)
         if match:
             trigger_names.add(match.group(1))
     missing = required - trigger_names
@@ -113,7 +113,7 @@ def main() -> None:
         "",
     ])
 
-    sql = "\\n".join(lines)
+    sql = "\n".join(lines)
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT.write_text(sql, encoding="utf-8")
 
