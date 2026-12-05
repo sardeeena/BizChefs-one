@@ -39,12 +39,9 @@ class DaoOwnerScopeTest {
             db.businessTaskDao().upsert(task("task_b", "business_b", "agent_b"))
             db.businessTaskDao().upsert(task("task_personal_a", null, "agent_global_a"))
             // Simulate an old inconsistent row; owner-scoped mutation must reject its mismatched agent.
-            db.businessTaskDao().upsert(task("task_mismatch", "business_a", "agent_b"))
-            assertEquals(0, db.businessTaskDao().updateStatus("task_mismatch", "DONE", "owner_a"))
-            assertEquals(0, db.businessTaskDao().deleteById("task_mismatch", "owner_a"))
-            assertNotNull(db.businessTaskDao().getById("task_mismatch"))
+            assertConstraint { db.businessTaskDao().upsert(task("task_mismatch", "business_a", "agent_b")) }
             assertEquals(0, db.businessTaskDao().updateStatus("task_a", "DONE", "owner_b"))
-            assertEquals("PENDING", db.businessTaskDao().getById("task_a")!!.status)
+            assertEquals("PENDING", db.businessTaskDao().getByIdForOwner("task_a", "owner_a")!!.status)
             assertEquals(1, db.businessTaskDao().updateStatus("task_a", "DONE", "owner_a"))
             assertEquals(0, db.businessTaskDao().updateStatus("task_personal_a", "DONE", "owner_b"))
             assertEquals(1, db.businessTaskDao().updateStatus("task_personal_a", "DONE", "owner_a"))
@@ -61,12 +58,12 @@ class DaoOwnerScopeTest {
             assertEquals(0, db.notificationDao().markRead("notification_b", "owner_a"))
             assertEquals(1, db.notificationDao().markRead("notification_b", "owner_b"))
             assertEquals(0, db.notificationDao().markRead("notification_global", "owner_a"))
-            assertEquals(false, db.notificationDao().getById("notification_global")!!.isRead)
+            assertEquals(false, db.notificationDao().getByIdForOwner("notification_global", "owner_a")!!.isRead)
 
             db.automationDao().upsertRule(rule("rule_a", "business_a"))
             db.automationDao().upsertRule(rule("rule_b", "business_b"))
             assertEquals(0, db.automationDao().setEnabled("rule_a", false, "owner_b"))
-            assertEquals(true, db.automationDao().getRuleById("rule_a")!!.enabled)
+            assertEquals(true, db.automationDao().getRuleByIdForOwner("rule_a", "owner_a")!!.enabled)
             assertEquals(1, db.automationDao().setEnabled("rule_a", false, "owner_a"))
             assertEquals(0, db.automationDao().updateLastRun("rule_a", 200, "owner_b"))
             assertEquals(1, db.automationDao().updateLastRun("rule_a", 201, "owner_a"))
@@ -80,7 +77,7 @@ class DaoOwnerScopeTest {
             assertEquals(1, db.businessMemberDao().deleteById("member_a", "business_a", "owner_a"))
 
             assertEquals(0, db.businessTaskDao().deleteById("task_b", "owner_a"))
-            assertNotNull(db.businessTaskDao().getById("task_b"))
+            assertNotNull(db.businessTaskDao().getByIdForOwner("task_b", "owner_b"))
             assertEquals(1, db.businessTaskDao().deleteById("task_b", "owner_b"))
         } finally {
             db.close()
@@ -100,17 +97,20 @@ class DaoOwnerScopeTest {
 
     private fun task(id: String, businessId: String?, agentId: String?) = BusinessTaskEntity(
         id = id, businessId = businessId, assignedAgentId = agentId, title = id, notes = "",
-        status = "PENDING", priority = "MEDIUM", dueAt = 10_000, createdAt = 1
+        status = "PENDING", priority = "MEDIUM", dueAt = 10_000, createdAt = 1,
+        ownerId = if (businessId == "business_b") "owner_b" else "owner_a"
     )
 
     private fun notification(id: String, businessId: String?) = NotificationEntity(
         id = id, businessId = businessId, title = id, body = "Test",
-        severity = "INFO", isRead = false, createdAt = 1
+        severity = "INFO", isRead = false, createdAt = 1,
+        ownerId = if (businessId == "business_b") "owner_b" else "owner_a"
     )
 
     private fun rule(id: String, businessId: String?) = AutomationRuleEntity(
         id = id, businessId = businessId, name = id, trigger = "MANUAL_DISPATCH",
         conditionText = "Always", action = "NOTIFY_OWNER", requireApproval = false,
-        enabled = true, maxRetries = 0, lastRunAt = null, createdAt = 1
+        enabled = true, maxRetries = 0, lastRunAt = null, createdAt = 1,
+        ownerId = if (businessId == "business_b") "owner_b" else "owner_a"
     )
 }
