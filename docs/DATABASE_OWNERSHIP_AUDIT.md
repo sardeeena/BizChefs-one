@@ -40,8 +40,8 @@ Do not add a second owner workspace to an existing vault without a separately de
 
 A v4 migration must not guess the owner of an ambiguous historical row. Before implementation:
 
-1. Decide whether the app remains single-owner or will support multiple owners in one database. Include the vault implementation and UX in that decision.
-2. If multi-owner is required, add explicit owner keys to every owner-owned global row and use composite relationships or equivalent SQLite triggers to ensure ownerId matches referenced business, agent, rule, or approval.
+1. Preserve the product contract: one active owner per local vault. Do not introduce multi-owner workspace UX or imply that the app supports multiple simultaneous owners.
+2. Add explicit owner attribution to owner-owned rows anyway, so every record has durable provenance and repository/DAO access checks do not infer ownership from a nullable businessId. Enforce ownerId against referenced business, agent, rule, or approval with composite relationships or equivalent SQLite triggers.
 3. Define separate ownership semantics for channel configuration and migration quarantine.
 4. Derive ownership only from authoritative, internally consistent parent rows. For ambiguous/missing parents, preserve the complete original payload and place the row in a quarantine/review state; never assign it to the currently unlocked owner by default.
 5. Preserve primary keys, timestamps, statuses, payload hashes, idempotency keys, and financial minor-unit values. Never rewrite ledger history merely to fit a new enum.
