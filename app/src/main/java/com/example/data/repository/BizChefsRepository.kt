@@ -210,8 +210,24 @@ class BizChefsRepository(
     val legacyQuarantineFlow: Flow<List<LegacyQuarantineRecord>> = flowOf(emptyList())
 
     val communicationsFlow: Flow<List<CommunicationIntegration>> = sessionFlow.flatMapLatest { session ->
-        // Room v3 channel configs have no owner attribution. Fail closed until v4 adds ownerId.
-        flowOf(emptyList())
+        if (!session.isUnlocked || session.ownerId.isBlank()) {
+            flowOf(emptyList())
+        } else {
+            db.channelConfigDao().observeConfigsForOwner(session.ownerId).map { configs ->
+                configs.mapNotNull { config ->
+                    val channel = CommunicationChannel.entries.firstOrNull { it.name == config.channelName }
+                        ?: return@mapNotNull null
+                    CommunicationIntegration(
+                        channel = channel,
+                        status = if (config.connected) IntegrationStatus.CONNECTED else IntegrationStatus.NOT_CONNECTED,
+                        configuredAccount = config.configuredAccount,
+                        nativeAppInstalled = false,
+                        notes = "Local configuration only; external delivery is not connected by this setting.",
+                        supportsNativeHandoff = channel.packageName != null
+                    )
+                }
+            }
+        }
     }
 
     fun observeMembersForBusiness(businessId: String): Flow<List<BusinessMember>> = combine(
@@ -1777,13 +1793,47 @@ class BizChefsRepository(
     }
 
     suspend fun saveChannelConfig(channel: CommunicationChannel, account: String, connected: Boolean): Result<Unit> {
-        // Room v3 channel_configs has no ownerId and uses channelName as a global
-        // primary key. A write here could replace another owner's configuration.
-        // Keep writes disabled until the owner-scoped v4 schema is installed.
-        requireUnlockedSession()
-        return Result.failure(
-            SecurityException("Channel configuration is temporarily unavailable until owner-scoped storage is installed.")
-        )
+        return try {
+            val session = requireUnlockedSession()
+            val cleanAccount = account.trim().take(240)
+            val id = "channel_${session.ownerId}_${channel.name}"
+            val dao = db.channelConfigDao()
+            val existing = dao.observeConfigsForOwner(session.ownerId).first()
+                .firstOrNull { it.channelName == channel.name }
+            if (existing == null) {
+                dao.insert(
+                    ChannelConfigEntity(
+                        id = id,
+                        ownerId = session.ownerId,
+                        channelName = channel.name,
+                        configuredAccount = cleanAccount,
+                        connected = connected,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+            } else {
+                check(dao.updateForOwner(
+                    id = existing.id,
+                    ownerId = session.ownerId,
+                    account = cleanAccount,
+                    connected = connected,
+                    updatedAt = System.currentTimeMillis()
+                ) == 1) { "Channel configuration update was not applied to the active owner." }
+            }
+            logAudit(
+                actorId = session.ownerId,
+                actorRole = UserRole.OWNER,
+                businessId = null,
+                action = "CHANNEL_CONFIG_UPDATED",
+                outcome = "SUCCESS",
+                details = "Updated local configuration for ${channel.name}"
+            )
+            Result.success(Unit)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
     }
 
     suspend fun recordNativeHandoffLaunched(channel: CommunicationChannel) {
