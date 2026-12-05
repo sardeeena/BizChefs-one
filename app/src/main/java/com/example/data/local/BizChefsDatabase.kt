@@ -1321,42 +1321,43 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 // Audit events: business and actor must agree when both can be resolved.
                 db.execSQL("""
                     UPDATE audit_events
-                    SET ownerId = (
-                        SELECT CASE
-                            WHEN b.ownerId IS NOT NULL AND actor_owner.ownerId IS NOT NULL
-                                 AND b.ownerId = actor_owner.ownerId THEN b.ownerId
-                            WHEN b.ownerId IS NOT NULL AND actor_owner.ownerId IS NULL THEN b.ownerId
-                            WHEN b.ownerId IS NULL AND actor_owner.ownerId IS NOT NULL
-                                 AND audit_events.businessId IS NULL THEN actor_owner.ownerId
-                            ELSE NULL
-                        END
-                        FROM (SELECT ownerId FROM businesses WHERE id = audit_events.businessId) b
-                        LEFT JOIN (
-                            SELECT ownerId FROM owner_workspaces WHERE ownerId = audit_events.actorId
-                            UNION ALL
-                            SELECT ownerId FROM ai_agents WHERE id = audit_events.actorId
-                            LIMIT 1
-                        ) actor_owner
-                    )
-                    WHERE businessId IS NOT NULL OR actorId IN (
-                        SELECT ownerId FROM owner_workspaces
-                    ) OR actorId IN (SELECT id FROM ai_agents)
+                    SET ownerId = CASE
+                        WHEN businessId IS NOT NULL THEN (
+                            SELECT b.ownerId FROM businesses b
+                            WHERE b.id = audit_events.businessId
+                              AND (
+                                (SELECT ownerId FROM owner_workspaces WHERE ownerId = audit_events.actorId) IS NULL
+                                AND (SELECT ownerId FROM ai_agents WHERE id = audit_events.actorId) IS NULL
+                                OR b.ownerId = COALESCE(
+                                    (SELECT ownerId FROM owner_workspaces WHERE ownerId = audit_events.actorId),
+                                    (SELECT ownerId FROM ai_agents WHERE id = audit_events.actorId)
+                                )
+                              )
+                        )
+                        ELSE COALESCE(
+                            (SELECT ownerId FROM owner_workspaces WHERE ownerId = audit_events.actorId),
+                            (SELECT ownerId FROM ai_agents WHERE id = audit_events.actorId)
+                        )
+                    END
+                    WHERE businessId IS NOT NULL
+                       OR actorId IN (SELECT ownerId FROM owner_workspaces)
+                       OR actorId IN (SELECT id FROM ai_agents)
                 """.trimIndent())
 
-                // Automation logs inherit ownership only from a consistent rule/business pair.
+                // Automation logs inherit ownership only when rule/business IDs agree.
                 db.execSQL("""
                     UPDATE automation_logs
                     SET ownerId = (
                         SELECT CASE
-                            WHEN r.ownerId IS NOT NULL AND b.ownerId IS NOT NULL AND r.ownerId = b.ownerId THEN r.ownerId
-                            WHEN r.ownerId IS NOT NULL AND automation_logs.businessId IS NULL THEN r.ownerId
-                            WHEN r.ownerId IS NULL AND b.ownerId IS NOT NULL
-                                 AND (SELECT businessId FROM automation_rules WHERE id = automation_logs.ruleId) IS NULL
-                                 THEN b.ownerId
+                            WHEN r.businessId IS NOT NULL
+                                 AND r.businessId = automation_logs.businessId
+                                 AND r.ownerId = b.ownerId THEN r.ownerId
+                            WHEN r.businessId IS NULL
+                                 AND automation_logs.businessId IS NULL THEN r.ownerId
                             ELSE NULL
                         END
                         FROM automation_rules r
-                        LEFT JOIN businesses b ON b.id = automation_logs.businessId
+                        LEFT JOIN businesses b ON b.id = r.businessId
                         WHERE r.id = automation_logs.ruleId
                     )
                     WHERE ruleId IN (SELECT id FROM automation_rules)
@@ -1365,17 +1366,23 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 // Assistant messages: all present agent/business parents must agree.
                 db.execSQL("""
                     UPDATE assistant_messages
-                    SET ownerId = (
-                        SELECT CASE
-                            WHEN a.ownerId IS NOT NULL AND b.ownerId IS NOT NULL AND a.ownerId = b.ownerId THEN a.ownerId
-                            WHEN a.ownerId IS NOT NULL AND assistant_messages.businessId IS NULL THEN a.ownerId
-                            WHEN a.ownerId IS NULL AND b.ownerId IS NOT NULL
-                                 AND assistant_messages.agentId IS NULL THEN b.ownerId
-                            ELSE NULL
-                        END
-                        FROM (SELECT ownerId FROM ai_agents WHERE id = assistant_messages.agentId) a
-                        LEFT JOIN (SELECT ownerId FROM businesses WHERE id = assistant_messages.businessId) b
-                    )
+                    SET ownerId = CASE
+                        WHEN agentId IS NOT NULL AND businessId IS NOT NULL THEN (
+                            SELECT a.ownerId FROM ai_agents a
+                            JOIN businesses b ON b.id = assistant_messages.businessId
+                            WHERE a.id = assistant_messages.agentId
+                              AND a.ownerId = b.ownerId
+                              AND (a.businessId IS NULL OR a.businessId = b.id)
+                        )
+                        WHEN agentId IS NOT NULL AND businessId IS NULL THEN (
+                            SELECT a.ownerId FROM ai_agents a
+                            WHERE a.id = assistant_messages.agentId AND a.businessId IS NULL
+                        )
+                        WHEN agentId IS NULL AND businessId IS NOT NULL THEN (
+                            SELECT b.ownerId FROM businesses b WHERE b.id = assistant_messages.businessId
+                        )
+                        ELSE NULL
+                    END
                     WHERE agentId IS NOT NULL OR businessId IS NOT NULL
                 """.trimIndent())
 
