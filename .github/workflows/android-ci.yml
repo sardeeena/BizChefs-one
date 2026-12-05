@@ -39,6 +39,9 @@ jobs:
       - name: Compile Debug APK
         run: gradle :app:assembleDebug
 
+      - name: Generate and validate Room v4 fresh-install SQL
+        run: python3 scripts/generate_fresh_install_v4.py
+
       - name: Run JVM, Security & Room Migration Tests
         run: gradle :app:testDebugUnitTest
 
@@ -54,6 +57,7 @@ jobs:
             app/build/reports/tests/testDebugUnitTest
             app/build/reports/lint-results-debug.html
             app/schemas
+            database/fresh_install_v4.sql
 
   instrumented-android-test:
     runs-on: ubuntu-latest
