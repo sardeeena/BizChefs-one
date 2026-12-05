@@ -897,7 +897,8 @@
             "columns": [
               "businessId"
             ],
-            "referencedColumns": [              "id"
+            "referencedColumns": [
+              "id"
             ]
           }
         ]
