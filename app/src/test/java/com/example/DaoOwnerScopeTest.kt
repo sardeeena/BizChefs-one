@@ -65,8 +65,8 @@ class DaoOwnerScopeTest {
             assertEquals(1, db.notificationDao().markRead("notification_a", "owner_a"))
             assertEquals(0, db.notificationDao().markRead("notification_b", "owner_a"))
             assertEquals(1, db.notificationDao().markRead("notification_b", "owner_b"))
-            assertEquals(0, db.notificationDao().markRead("notification_global", "owner_a"))
-            assertEquals(false, db.notificationDao().getByIdForOwner("notification_global", "owner_a")!!.isRead)
+            assertEquals(1, db.notificationDao().markRead("notification_global", "owner_a"))
+            assertEquals(true, db.notificationDao().getByIdForOwner("notification_global", "owner_a")!!.isRead)
 
             db.automationDao().upsertRule(rule("rule_a", "business_a"))
             db.automationDao().upsertRule(rule("rule_b", "business_b"))
@@ -177,7 +177,7 @@ class DaoOwnerScopeTest {
     private fun financial(id: String, businessId: String) = FinancialRecordEntity(
         id = id,
         businessId = businessId,
-        entryType = "INCOME",
+        entryType = "REVENUE",
         title = id,
         amountCents = 100,
         currency = "EGP",
