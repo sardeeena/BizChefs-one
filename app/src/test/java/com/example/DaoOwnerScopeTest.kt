@@ -25,6 +25,7 @@ class DaoOwnerScopeTest {
     @Test
     fun `mutable DAO operations cannot change or delete another owner's rows`() = runTest {
         val db = Room.inMemoryDatabaseBuilder(context, BizChefsDatabase::class.java)
+            .addCallback(BizChefsDatabase.INTEGRITY_CALLBACK)
             .allowMainThreadQueries()
             .build()
 
