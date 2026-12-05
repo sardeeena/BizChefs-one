@@ -1501,7 +1501,11 @@ abstract class BizChefsDatabase : RoomDatabase() {
                            AND e.actorId != b.ownerId)
                        OR (e.actorRole = 'OPERATOR'
                            AND e.actorId IN (SELECT id FROM ai_agents)
-                           AND (SELECT ownerId FROM ai_agents WHERE id = e.actorId) != b.ownerId)
+                           AND (
+                               (SELECT ownerId FROM ai_agents WHERE id = e.actorId) != b.ownerId
+                               OR ((SELECT businessId FROM ai_agents WHERE id = e.actorId) IS NOT NULL
+                                   AND (SELECT businessId FROM ai_agents WHERE id = e.actorId) != e.businessId)
+                           ))
                 """.trimIndent())
                 db.execSQL("""
                     INSERT OR IGNORE INTO legacy_quarantine
