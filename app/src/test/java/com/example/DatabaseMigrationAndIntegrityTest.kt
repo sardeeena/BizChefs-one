@@ -155,7 +155,7 @@ class DatabaseMigrationAndIntegrityTest {
         sqliteV1.close()
 
         val migratedDb = Room.databaseBuilder(context, BizChefsDatabase::class.java, dbName)
-            .addMigrations(BizChefsDatabase.MIGRATION_1_2, BizChefsDatabase.MIGRATION_2_3)
+            .addMigrations(BizChefsDatabase.MIGRATION_1_2, BizChefsDatabase.MIGRATION_2_3, BizChefsDatabase.MIGRATION_3_4)
             .allowMainThreadQueries()
             .build()
 
@@ -238,7 +238,7 @@ class DatabaseMigrationAndIntegrityTest {
         sqliteV1.close()
 
         val migratedDb = Room.databaseBuilder(context, BizChefsDatabase::class.java, dbName)
-            .addMigrations(BizChefsDatabase.MIGRATION_1_2, BizChefsDatabase.MIGRATION_2_3)
+            .addMigrations(BizChefsDatabase.MIGRATION_1_2, BizChefsDatabase.MIGRATION_2_3, BizChefsDatabase.MIGRATION_3_4)
             .allowMainThreadQueries()
             .build()
 
@@ -309,7 +309,7 @@ class DatabaseMigrationAndIntegrityTest {
 
         val dsScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
         val migratedDb = Room.databaseBuilder(context, BizChefsDatabase::class.java, dbName)
-            .addMigrations(BizChefsDatabase.MIGRATION_1_2, BizChefsDatabase.MIGRATION_2_3)
+            .addMigrations(BizChefsDatabase.MIGRATION_1_2, BizChefsDatabase.MIGRATION_2_3, BizChefsDatabase.MIGRATION_3_4)
             .allowMainThreadQueries()
             .build()
         try {
@@ -424,7 +424,7 @@ class DatabaseMigrationAndIntegrityTest {
             .allowMainThreadQueries()
             .build()
         val migratedDb = Room.databaseBuilder(context, BizChefsDatabase::class.java, migratedName)
-            .addMigrations(BizChefsDatabase.MIGRATION_1_2, BizChefsDatabase.MIGRATION_2_3)
+            .addMigrations(BizChefsDatabase.MIGRATION_1_2, BizChefsDatabase.MIGRATION_2_3, BizChefsDatabase.MIGRATION_3_4)
             .allowMainThreadQueries()
             .build()
 
