@@ -1452,6 +1452,87 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_channel_configs_ownerId` ON `channel_configs` (`ownerId`)")
                 db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_channel_configs_ownerId_channelName` ON `channel_configs` (`ownerId`, `channelName`)")
 
+                // Preserve full source snapshots when present parents disagree. These
+                // records remain ownerless and are never exposed to an unlocked owner.
+                db.execSQL("""
+                    INSERT OR IGNORE INTO legacy_quarantine
+                        (id, sourceTable, sourceRowId, missingParentTable, missingParentId,
+                         resolution, reason, rawRowPayload, quarantinedAt, ownerId)
+                    SELECT 'v4_owner_conflict_task_' || id, 'business_tasks', id,
+                           'owner_attribution', COALESCE(assignedAgentId, businessId),
+                           'QUARANTINED', 'Business and assigned-agent ownership/scope conflict',
+                           'id=' || id || ';businessId=' || COALESCE(businessId, '<null>') ||
+                           ';assignedAgentId=' || COALESCE(assignedAgentId, '<null>') ||
+                           ';title=' || title || ';notes=' || notes || ';status=' || status ||
+                           ';priority=' || priority || ';dueAt=' || dueAt || ';createdAt=' || createdAt,
+                           createdAt, NULL
+                    FROM business_tasks t
+                    JOIN businesses b ON b.id = t.businessId
+                    JOIN ai_agents a ON a.id = t.assignedAgentId
+                    WHERE b.ownerId != a.ownerId
+                       OR (a.businessId IS NOT NULL AND a.businessId != t.businessId)
+                """.trimIndent())
+                db.execSQL("""
+                    INSERT OR IGNORE INTO legacy_quarantine
+                        (id, sourceTable, sourceRowId, missingParentTable, missingParentId,
+                         resolution, reason, rawRowPayload, quarantinedAt, ownerId)
+                    SELECT 'v4_owner_conflict_audit_' || e.id, 'audit_events', e.id,
+                           'owner_attribution', e.actorId, 'QUARANTINED',
+                           'Audit business and known actor ownership conflict',
+                           'id=' || e.id || ';actorId=' || e.actorId || ';actorRole=' || e.actorRole ||
+                           ';businessId=' || COALESCE(e.businessId, '<null>') || ';action=' || e.action ||
+                           ';outcome=' || e.outcome || ';details=' || e.details || ';timestamp=' || e.timestamp,
+                           e.timestamp, NULL
+                    FROM audit_events e
+                    JOIN businesses b ON b.id = e.businessId
+                    WHERE (e.actorId IN (SELECT ownerId FROM owner_workspaces) AND e.actorId != b.ownerId)
+                       OR (e.actorId IN (SELECT id FROM ai_agents)
+                           AND (SELECT ownerId FROM ai_agents WHERE id = e.actorId) != b.ownerId)
+                """.trimIndent())
+                db.execSQL("""
+                    INSERT OR IGNORE INTO legacy_quarantine
+                        (id, sourceTable, sourceRowId, missingParentTable, missingParentId,
+                         resolution, reason, rawRowPayload, quarantinedAt, ownerId)
+                    SELECT 'v4_owner_conflict_log_' || l.id, 'automation_logs', l.id,
+                           'owner_attribution', l.ruleId, 'QUARANTINED',
+                           'Automation log and referenced rule business/owner scope conflict',
+                           'id=' || l.id || ';ruleId=' || l.ruleId || ';ruleName=' || l.ruleName ||
+                           ';businessId=' || COALESCE(l.businessId, '<null>') ||
+                           ';idempotencyKey=' || l.idempotencyKey || ';outcome=' || l.outcome ||
+                           ';attemptCount=' || l.attemptCount || ';succeeded=' || l.succeeded ||
+                           ';message=' || l.message || ';timestamp=' || l.timestamp,
+                           l.timestamp, NULL
+                    FROM automation_logs l
+                    JOIN automation_rules r ON r.id = l.ruleId
+                    LEFT JOIN businesses b ON b.id = r.businessId
+                    WHERE r.businessId IS NOT l.businessId
+                       OR (r.businessId IS NOT NULL AND (b.ownerId IS NULL OR r.ownerId != b.ownerId))
+                """.trimIndent())
+                db.execSQL("""
+                    INSERT OR IGNORE INTO legacy_quarantine
+                        (id, sourceTable, sourceRowId, missingParentTable, missingParentId,
+                         resolution, reason, rawRowPayload, quarantinedAt, ownerId)
+                    SELECT 'v4_owner_conflict_message_' || m.id, 'assistant_messages', m.id,
+                           'owner_attribution', COALESCE(m.agentId, m.businessId), 'QUARANTINED',
+                           'Assistant message agent and business ownership/scope conflict',
+                           'id=' || m.id || ';conversationKey=' || m.conversationKey ||
+                           ';sender=' || m.sender || ';agentId=' || COALESCE(m.agentId, '<null>') ||
+                           ';agentName=' || m.agentName || ';businessId=' || COALESCE(m.businessId, '<null>') ||
+                           ';text=' || m.text || ';kind=' || m.kind ||
+                           ';actionId=' || COALESCE(m.actionId, '<null>') ||
+                           ';proposedToolName=' || COALESCE(m.proposedToolName, '<null>') ||
+                           ';proposedToolPayload=' || COALESCE(m.proposedToolPayload, '<null>') ||
+                           ';payloadHash=' || COALESCE(m.payloadHash, '<null>') ||
+                           ';approvalId=' || COALESCE(m.approvalId, '<null>') ||
+                           ';actionResolved=' || m.actionResolved || ';createdAt=' || m.createdAt,
+                           m.createdAt, NULL
+                    FROM assistant_messages m
+                    JOIN ai_agents a ON a.id = m.agentId
+                    JOIN businesses b ON b.id = m.businessId
+                    WHERE a.ownerId != b.ownerId
+                       OR (a.businessId IS NOT NULL AND a.businessId != m.businessId)
+                """.trimIndent())
+
                 // Tasks: attribute only when all available parent relationships agree.
                 db.execSQL("""
                     UPDATE business_tasks
