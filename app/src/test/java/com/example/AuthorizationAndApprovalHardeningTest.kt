@@ -710,7 +710,7 @@ class AuthorizationAndApprovalHardeningTest {
             )
         )
         repository.clearConversation(ownedKey)
-        assertTrue(db.assistantMessageDao().getByConversation(ownedKey).isEmpty())
+        assertTrue(db.assistantMessageDao().getByConversationForOwner(ownedKey, repository.sessionFlow.first().ownerId).isEmpty())
 
         // Personal Operator conversations may reference an owned business while retaining
         // the personal key; clearing must validate both relations without rejecting this case.
@@ -730,7 +730,7 @@ class AuthorizationAndApprovalHardeningTest {
             )
         )
         repository.clearConversation(personalKey)
-        assertTrue(db.assistantMessageDao().getByConversation(personalKey).isEmpty())
+        assertTrue(db.assistantMessageDao().getByConversationForOwner(personalKey, repository.sessionFlow.first().ownerId).isEmpty())
     }
 
     @Test
