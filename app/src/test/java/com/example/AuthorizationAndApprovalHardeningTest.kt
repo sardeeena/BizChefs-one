@@ -239,6 +239,60 @@ class AuthorizationAndApprovalHardeningTest {
     }
 
     @Test
+    fun `approval action id reuse cannot disclose another owners approval`() = runTest {
+        repository.initializeOwner("Owner A", "", "4821").getOrThrow()
+        val ownedBusiness = repository.createBusiness("Owner A Business", "Services", "EGP", "").getOrThrow()
+        val ownedAgent = repository.createAiAgent(
+            businessId = ownedBusiness.id,
+            name = "Owner A Operator",
+            role = AgentRole.OPERATIONS_MANAGER,
+            responsibilities = "Operations",
+            permissions = setOf(AgentPermission.CREATE_TASKS),
+            requireApproval = true
+        ).getOrThrow()
+
+        val now = System.currentTimeMillis()
+        db.ownerWorkspaceDao().insertIfAbsent(OwnerWorkspaceEntity("owner_b", "Owner B", now, now))
+        db.businessDao().upsert(
+            BusinessEntity("business_b", "owner_b", "Owner B Business", "Services", "EGP", "", true, now)
+        )
+        db.aiAgentDao().upsert(
+            AiAgentEntity(
+                id = "agent_b", ownerId = "owner_b", businessId = "business_b",
+                name = "Owner B Operator", role = AgentRole.OPERATIONS_MANAGER.name,
+                responsibilities = "Operations", permissionsCsv = AgentPermission.CREATE_TASKS.name,
+                requireOwnerApproval = true, status = AgentStatus.ACTIVE.name,
+                lastActiveAt = null, createdAt = now
+            )
+        )
+        db.approvalRequestDao().insert(
+            ApprovalRequestEntity(
+                id = "approval_b", businessId = "business_b", agentId = "agent_b",
+                agentName = "Owner B Operator", actionId = "known_foreign_action",
+                actionType = "CREATE_TASK", summary = "Owner B confidential approval",
+                payloadJson = """{"title":"Owner B confidential task"}""",
+                payloadHash = AuthorizationGuard.sha256Hex("""{"title":"Owner B confidential task"}"""),
+                status = ApprovalStatus.PENDING.name, expiresAt = now + 60_000L,
+                createdAt = now, resolvedAt = null, resolvedBy = null, executionOutcome = null
+            )
+        )
+
+        val result = runCatching {
+            repository.queueApprovalRequest(
+                businessId = ownedBusiness.id,
+                agent = ownedAgent,
+                actionType = "CREATE_TASK",
+                summary = "Owner A request",
+                payloadJson = """{"title":"Owner A task"}""",
+                actionId = "known_foreign_action"
+            )
+        }
+        assertTrue("Cross-owner actionId reuse must be rejected", result.isFailure)
+        assertTrue(result.exceptionOrNull() is SecurityException)
+        assertFalse(repository.approvalsFlow.first().any { it.id == "approval_b" })
+    }
+
+    @Test
     fun `concurrent duplicate repeated and rejected approvals never double-execute`() = runTest {
         repository.initializeOwner("Tariq", "", "4821").getOrThrow()
         val biz = repository.createBusiness("BizChefs", "Hospitality", "USD", "").getOrThrow()
