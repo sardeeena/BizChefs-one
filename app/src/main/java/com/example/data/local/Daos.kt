@@ -257,6 +257,9 @@ interface AutomationDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertLog(entity: AutomationLogEntity)
 
+    @Query("DELETE FROM automation_rules WHERE id = :id AND ownerId = :ownerId")
+    suspend fun deleteRule(id: String, ownerId: String): Int
+
     @Query(
         """
         DELETE FROM automation_rules
