@@ -1501,11 +1501,18 @@ class BizChefsRepository(
         rule: AutomationRule,
         idempotencyKey: String = "idem_${rule.id}_${System.currentTimeMillis() / 5_000L}"
     ): Result<AutomationLog> {
-        // Idempotency keys are global across rules; serialize equal keys without retaining
-        // an unbounded mutex entry for every key ever seen.
-        return withAutomationIdempotencyLock(idempotencyKey) {
+        val session = try {
+            requireUnlockedSession()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            return Result.failure(e)
+        }
+        // Serialize retries only within this owner. Different local workspaces may
+        // legitimately reuse the same opaque idempotency key.
+        val scopedLockKey = "${session.ownerId.length}:${session.ownerId}:$idempotencyKey"
+        return withAutomationIdempotencyLock(scopedLockKey) {
             try {
-                val session = requireUnlockedSession()
                 val dbRule = db.automationDao().getRuleByIdForOwner(rule.id, session.ownerId)?.toDomain()
                     ?: return@withAutomationIdempotencyLock Result.failure(IllegalArgumentException("Automation rule not found."))
 
