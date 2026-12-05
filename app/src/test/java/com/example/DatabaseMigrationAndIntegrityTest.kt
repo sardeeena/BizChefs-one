@@ -438,6 +438,132 @@ class DatabaseMigrationAndIntegrityTest {
 
 
     @Test
+    fun `direct v3 to v4 migration preserves ownership data and rolls back atomically`() {
+        fun createV3Database(file: File): SQLiteDatabase {
+            file.parentFile?.mkdirs()
+            if (file.exists()) file.delete()
+            val schemaFile = listOf(
+                File("schemas/com.example.data.local.BizChefsDatabase/3.json"),
+                File("app/schemas/com.example.data.local.BizChefsDatabase/3.json")
+            ).first { it.exists() }
+            val schema = JSONObject(schemaFile.readText()).getJSONObject("database")
+            val legacy = SQLiteDatabase.openOrCreateDatabase(file, null)
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                val table = entity.getString("tableName")
+                legacy.execSQL(entity.getString("createSql").replace("$" + "{TABLE_NAME}", table))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) {
+                    legacy.execSQL(indices.getJSONObject(j).getString("createSql").replace("$" + "{TABLE_NAME}", table))
+                }
+            }
+            val setup = schema.getJSONArray("setupQueries")
+            for (i in 0 until setup.length()) legacy.execSQL(setup.getString(i))
+            legacy.version = 3
+            return legacy
+        }
+
+        val dbName = "direct_v3_to_v4.db"
+        val dbFile = context.getDatabasePath(dbName)
+        val legacy = createV3Database(dbFile)
+        legacy.execSQL("INSERT INTO owner_workspaces VALUES ('owner_v3', 'Owner', 1, 1)")
+        legacy.execSQL("INSERT INTO businesses VALUES ('biz_v3', 'owner_v3', 'Existing', 'Cafe', 'EGP', '', 1, 1)")
+        legacy.execSQL("INSERT INTO ai_agents VALUES ('agent_v3', 'owner_v3', 'biz_v3', 'Operator', 'OPERATIONS_MANAGER', '', 'CREATE_TASKS', 1, 'ACTIVE', NULL, 1)")
+        legacy.execSQL("INSERT INTO business_tasks VALUES ('task_v3', 'biz_v3', 'agent_v3', 'Preserve task', '', 'PENDING', 'LOW', 2, 1)")
+        legacy.execSQL("INSERT INTO notifications VALUES ('notice_v3', 'biz_v3', 'Preserve notice', '', 'INFO', 0, 1)")
+        legacy.execSQL("INSERT INTO audit_events VALUES ('audit_v3', 'owner_v3', 'OWNER', 'biz_v3', 'PRESERVE', 'SUCCESS', 'audit payload', 1)")
+        legacy.execSQL("INSERT INTO automation_rules VALUES ('rule_v3', 'biz_v3', 'Rule', 'MANUAL_DISPATCH', '', 'NOTIFY_OWNER', 0, 1, 2, NULL, 1)")
+        legacy.execSQL("INSERT INTO automation_logs VALUES ('log_v3', 'rule_v3', 'Rule', 'biz_v3', 'idem_v3', 'EXECUTED', 1, 1, 'log payload', 1)")
+        legacy.execSQL("INSERT INTO assistant_messages VALUES ('message_v3', 'biz_biz_v3_agent_v3', 'AI', 'agent_v3', 'Operator', 'biz_v3', 'message payload', 'ANSWER', NULL, NULL, NULL, NULL, NULL, 0, 1)")
+        legacy.execSQL("INSERT INTO channel_configs VALUES ('WHATSAPP', '+201000000000', 1, 1)")
+        legacy.close()
+
+        val migrated = Room.databaseBuilder(context, BizChefsDatabase::class.java, dbName)
+            .addMigrations(BizChefsDatabase.MIGRATION_3_4)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val db = migrated.openHelper.writableDatabase
+            assertEquals(4, db.version)
+            listOf(
+                "business_tasks" to "task_v3",
+                "notifications" to "notice_v3",
+                "audit_events" to "audit_v3",
+                "automation_rules" to "rule_v3",
+                "automation_logs" to "log_v3",
+                "assistant_messages" to "message_v3"
+            ).forEach { (table, id) ->
+                db.query("SELECT ownerId FROM `$table` WHERE id = ?", arrayOf(id)).use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals("owner_v3", cursor.getString(0))
+                }
+            }
+            db.query("SELECT ownerId, configuredAccount FROM channel_configs WHERE channelName = 'WHATSAPP'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertTrue(cursor.isNull(0))
+                assertEquals("+201000000000", cursor.getString(1))
+            }
+            assertThrowsFkConstraint {
+                db.execSQL("INSERT INTO notifications(id, businessId, title, body, severity, isRead, createdAt, ownerId) VALUES ('bad_owner', 'biz_v3', 'Bad', '', 'INFO', 0, 2, 'owner_missing')")
+            }
+            db.query("PRAGMA foreign_key_check").use { assertEquals(0, it.count) }
+            db.query("PRAGMA integrity_check").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("ok", cursor.getString(0))
+            }
+        } finally {
+            migrated.close()
+            dbFile.delete()
+        }
+
+        val rollbackName = "direct_v3_to_v4_rollback.db"
+        val rollbackFile = context.getDatabasePath(rollbackName)
+        val rollbackDb = createV3Database(rollbackFile)
+        rollbackDb.execSQL("INSERT INTO owner_workspaces VALUES ('owner_rollback', 'Owner', 1, 1)")
+        rollbackDb.execSQL("INSERT INTO businesses VALUES ('biz_rollback', 'owner_rollback', 'Keep', 'Cafe', 'EGP', '', 1, 1)")
+        rollbackDb.close()
+        val failingMigration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                BizChefsDatabase.MIGRATION_3_4.migrate(db)
+                throw IllegalStateException("Simulated failure after v3 to v4 migration work")
+            }
+        }
+        val broken = Room.databaseBuilder(context, BizChefsDatabase::class.java, rollbackName)
+            .addMigrations(failingMigration)
+            .allowMainThreadQueries()
+            .build()
+        var failed = false
+        try {
+            broken.openHelper.writableDatabase
+        } catch (_: IllegalStateException) {
+            failed = true
+        } finally {
+            broken.close()
+        }
+        assertTrue(failed)
+        val unchanged = SQLiteDatabase.openDatabase(rollbackFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
+        try {
+            assertEquals(3, unchanged.version)
+            unchanged.rawQuery("PRAGMA table_info(business_tasks)", null).use { cursor ->
+                val names = mutableListOf<String>()
+                while (cursor.moveToNext()) names += cursor.getString(cursor.getColumnIndexOrThrow("name"))
+                assertFalse(names.contains("ownerId"))
+            }
+            unchanged.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'channel_configs'", null).use {
+                assertTrue(it.moveToFirst())
+            }
+            unchanged.rawQuery("SELECT COUNT(*) FROM businesses WHERE id = 'biz_rollback'", null).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(1, cursor.getInt(0))
+            }
+        } finally {
+            unchanged.close()
+            rollbackFile.delete()
+        }
+    }
+
+    @Test
     fun `fresh v4 install schema and migrated v1 through v4 schema are structurally identical and match 4_json`() {
         val freshName = "schema_equiv_fresh.db"
         val migratedName = "schema_equiv_migrated.db"
