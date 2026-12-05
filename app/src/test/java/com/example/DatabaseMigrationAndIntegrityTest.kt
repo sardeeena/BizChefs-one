@@ -412,7 +412,7 @@ class DatabaseMigrationAndIntegrityTest {
 
 
     @Test
-    fun `fresh v3 install schema and migrated v1 through v2 to v3 schema are structurally identical and match 3_json`() {
+    fun `fresh v4 install schema and migrated v1 through v4 schema are structurally identical and match 4_json`() {
         val freshName = "schema_equiv_fresh.db"
         val migratedName = "schema_equiv_migrated.db"
         val freshFile = context.getDatabasePath(freshName)
@@ -437,14 +437,15 @@ class DatabaseMigrationAndIntegrityTest {
                 assertEquals("Column/FK/Index mismatch on table $table", expected, migratedStructure[table])
             }
 
-            // Confirm Room generated the v3 schema export and includes the quarantine table.
+            // Confirm Room generated the v4 schema export and includes owner attribution columns.
             val schemaFile = listOf(
-                File("schemas/com.example.data.local.BizChefsDatabase/3.json"),
-                File("app/schemas/com.example.data.local.BizChefsDatabase/3.json")
+                File("schemas/com.example.data.local.BizChefsDatabase/4.json"),
+                File("app/schemas/com.example.data.local.BizChefsDatabase/4.json")
             ).first { it.exists() }
             val schemaJson = schemaFile.readText()
-            assertTrue(schemaJson.contains("\"version\": 3"))
+            assertTrue(schemaJson.contains("\"version\": 4"))
             assertTrue(schemaJson.contains("\"tableName\": \"legacy_quarantine\""))
+            assertTrue(schemaJson.contains("\"ownerId\""))
         } finally {
             freshDb.close()
             migratedDb.close()
