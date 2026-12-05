@@ -301,15 +301,18 @@ class DatabaseMigrationAndIntegrityTest {
             assertNull(repairedTask!!.assignedAgentId)
             assertTrue(qDao.getForTable("business_tasks").any { it.sourceRowId == "tsk_repaired_ag" && it.resolution == QuarantineResolution.REPAIRED_SET_NULL.name && it.missingParentId == "ag_orphan_biz" })
 
-            val repairedAudit = migratedDb.auditEventDao().observeRecentEvents().first().first { it.id == "aud_orphan" }
-            assertNull(repairedAudit.businessId)
-            assertTrue(repairedAudit.details.contains("biz_missing"))
+            wdb.query("SELECT businessId, details FROM audit_events WHERE id = 'aud_orphan'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertTrue(cursor.isNull(0))
+                assertTrue(cursor.getString(1).contains("biz_missing"))
+            }
             assertTrue(qDao.getForTable("audit_events").any { it.sourceRowId == "aud_orphan" && it.resolution == QuarantineResolution.REPAIRED_SET_NULL.name })
 
-            val repairedMsg = migratedDb.assistantMessageDao().getById("msg_orphan")
-            assertNotNull(repairedMsg)
-            assertNull(repairedMsg!!.agentId)
-            assertNull(repairedMsg.businessId)
+            wdb.query("SELECT agentId, businessId FROM assistant_messages WHERE id = 'msg_orphan'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertTrue(cursor.isNull(0))
+                assertTrue(cursor.isNull(1))
+            }
             assertTrue(qDao.getForTable("assistant_messages").any { it.sourceRowId == "msg_orphan" && it.resolution == QuarantineResolution.REPAIRED_SET_NULL.name })
 
             wdb.query("PRAGMA foreign_key_check").use { assertEquals(0, it.count) }
