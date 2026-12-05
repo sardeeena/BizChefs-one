@@ -25,6 +25,7 @@ class DaoConflictSafetyTest {
     @Test
     fun `duplicate create operations abort instead of replacing referenced business agent or rule rows`() = runTest {
         val db = Room.inMemoryDatabaseBuilder(context, BizChefsDatabase::class.java)
+            .addCallback(BizChefsDatabase.INTEGRITY_CALLBACK)
             .allowMainThreadQueries()
             .build()
 
