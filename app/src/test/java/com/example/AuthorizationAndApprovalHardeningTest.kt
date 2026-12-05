@@ -55,6 +55,7 @@ class AuthorizationAndApprovalHardeningTest {
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         db = Room.inMemoryDatabaseBuilder(context, BizChefsDatabase::class.java)
+            .addCallback(BizChefsDatabase.INTEGRITY_CALLBACK)
             .allowMainThreadQueries()
             .build()
         dsScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
