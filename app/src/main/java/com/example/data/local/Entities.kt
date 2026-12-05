@@ -630,8 +630,7 @@ fun AssistantMessageEntity.toDomain() = AssistantMessage(
     payloadHash = payloadHash,
     approvalId = approvalId,
     actionResolved = actionResolved,
-    createdAt = createdAt,
-    ownerId = ownerId
+    createdAt = createdAt
 )
 fun AssistantMessage.toEntity(ownerId: String?) = AssistantMessageEntity(
     id = id,
