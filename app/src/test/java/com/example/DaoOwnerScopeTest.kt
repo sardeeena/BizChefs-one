@@ -104,6 +104,15 @@ class DaoOwnerScopeTest {
 
             db.approvalRequestDao().insert(approval("approval_a", "business_a", "agent_a"))
             db.approvalRequestDao().insert(approval("approval_b", "business_b", "agent_b"))
+            db.automationDao().upsertRule(rule("rule_a", "business_a"))
+            db.automationDao().upsertRule(rule("rule_b", "business_b"))
+            db.automationDao().insertLog(automationLog("log_a", "rule_a", "business_a", "owner_a", "shared-key"))
+            db.automationDao().insertLog(automationLog("log_b", "rule_b", "business_b", "owner_b", "shared-key"))
+            assertNotNull(db.automationDao().findLogByIdempotencyKeyForOwner("shared-key", "owner_a"))
+            assertNotNull(db.automationDao().findLogByIdempotencyKeyForOwner("shared-key", "owner_b"))
+            assertConstraint {
+                db.automationDao().insertLog(automationLog("log_a_duplicate", "rule_a", "business_a", "owner_a", "shared-key"))
+            }
             db.financialRecordDao().insert(financial("financial_a", "business_a"))
             db.financialRecordDao().insert(financial("financial_b", "business_b"))
             db.businessMemberDao().upsert(BusinessMemberEntity("member_a", "business_a", "Member A", "", "OPERATOR", false, 1))
@@ -128,6 +137,20 @@ class DaoOwnerScopeTest {
             db.close()
         }
     }
+
+    private fun automationLog(id: String, ruleId: String, businessId: String, ownerId: String, key: String) = AutomationLogEntity(
+        id = id,
+        ruleId = ruleId,
+        ruleName = ruleId,
+        businessId = businessId,
+        idempotencyKey = key,
+        outcome = "EXECUTED",
+        attemptCount = 1,
+        succeeded = true,
+        message = "Test",
+        timestamp = 1,
+        ownerId = ownerId
+    )
 
     private fun approval(id: String, businessId: String, agentId: String) = ApprovalRequestEntity(
         id = id,
