@@ -1461,11 +1461,11 @@ abstract class BizChefsDatabase : RoomDatabase() {
                     SELECT 'v4_owner_conflict_task_' || t.id, 'business_tasks', t.id,
                            'owner_attribution', COALESCE(t.assignedAgentId, t.businessId),
                            'QUARANTINED', 'Business and assigned-agent ownership/scope conflict',
-                           'id=' || id || ';businessId=' || COALESCE(t.businessId, '<null>') ||
+                           'id=' || t.id || ';businessId=' || COALESCE(t.businessId, '<null>') ||
                            ';assignedAgentId=' || COALESCE(t.assignedAgentId, '<null>') ||
                            ';title=' || t.title || ';notes=' || t.notes || ';status=' || t.status ||
                            ';priority=' || t.priority || ';dueAt=' || t.dueAt || ';createdAt=' || t.createdAt,
-                           createdAt, NULL
+                           t.createdAt, NULL
                     FROM business_tasks t
                     JOIN businesses b ON b.id = t.businessId
                     JOIN ai_agents a ON a.id = t.assignedAgentId
@@ -1485,8 +1485,11 @@ abstract class BizChefsDatabase : RoomDatabase() {
                            e.timestamp, NULL
                     FROM audit_events e
                     JOIN businesses b ON b.id = e.businessId
-                    WHERE (e.actorId IN (SELECT ownerId FROM owner_workspaces) AND e.actorId != b.ownerId)
-                       OR (e.actorId IN (SELECT id FROM ai_agents)
+                    WHERE (e.actorRole = 'OWNER'
+                           AND e.actorId IN (SELECT ownerId FROM owner_workspaces)
+                           AND e.actorId != b.ownerId)
+                       OR (e.actorRole = 'OPERATOR'
+                           AND e.actorId IN (SELECT id FROM ai_agents)
                            AND (SELECT ownerId FROM ai_agents WHERE id = e.actorId) != b.ownerId)
                 """.trimIndent())
                 db.execSQL("""
@@ -1611,26 +1614,27 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 db.execSQL("""
                     UPDATE audit_events
                     SET ownerId = CASE
-                        WHEN businessId IS NOT NULL THEN (
-                            SELECT b.ownerId FROM businesses b
-                            WHERE b.id = audit_events.businessId
-                              AND (
-                                (SELECT ownerId FROM owner_workspaces WHERE ownerId = audit_events.actorId) IS NULL
-                                AND (SELECT ownerId FROM ai_agents WHERE id = audit_events.actorId) IS NULL
-                                OR b.ownerId = COALESCE(
-                                    (SELECT ownerId FROM owner_workspaces WHERE ownerId = audit_events.actorId),
-                                    (SELECT ownerId FROM ai_agents WHERE id = audit_events.actorId)
-                                )
-                              )
+                        WHEN actorRole = 'OWNER' THEN (
+                            SELECT w.ownerId FROM owner_workspaces w
+                            WHERE w.ownerId = audit_events.actorId
+                              AND (audit_events.businessId IS NULL OR EXISTS (
+                                  SELECT 1 FROM businesses b
+                                  WHERE b.id = audit_events.businessId AND b.ownerId = w.ownerId
+                              ))
                         )
-                        ELSE COALESCE(
-                            (SELECT ownerId FROM owner_workspaces WHERE ownerId = audit_events.actorId),
-                            (SELECT ownerId FROM ai_agents WHERE id = audit_events.actorId)
+                        WHEN actorRole = 'OPERATOR' THEN (
+                            SELECT a.ownerId FROM ai_agents a
+                            WHERE a.id = audit_events.actorId
+                              AND (audit_events.businessId IS NULL OR EXISTS (
+                                  SELECT 1 FROM businesses b
+                                  WHERE b.id = audit_events.businessId
+                                    AND b.ownerId = a.ownerId
+                                    AND (a.businessId IS NULL OR a.businessId = b.id)
+                              ))
                         )
+                        ELSE NULL
                     END
-                    WHERE businessId IS NOT NULL
-                       OR actorId IN (SELECT ownerId FROM owner_workspaces)
-                       OR actorId IN (SELECT id FROM ai_agents)
+                    WHERE actorRole IN ('OWNER', 'OPERATOR')
                 """.trimIndent())
 
                 // Automation logs inherit ownership only when rule/business IDs agree.
