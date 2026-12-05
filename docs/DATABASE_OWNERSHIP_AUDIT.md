@@ -4,7 +4,7 @@
 
 ## Executive result
 
-The current application is a single-owner local vault. Owner-scoped business and agent tables have explicit owner keys, but several global/null-business records do not carry an owner key. Repository filtering and DAO predicates therefore rely on the single-owner invariant. The current implementation is not certified for multiple independent owners sharing one Room database.
+The product remains a single-owner local vault. Main is still on the merged Room v3 baseline. PR #27 contains a partial Room v4 implementation on a feature branch: owner columns, conservative migration, owner-qualified channel storage, repository write attribution, owner-scoped reads, and SQLite ownership guards have been added. The feature branch is not yet release-certified; remaining tests and generated schema/fresh-install artifacts are mandatory. This does not add multi-owner UI or shared workspaces.
 
 Do not add a second owner workspace to an existing vault without a separately designed migration and product-level ownership model.
 
@@ -38,7 +38,7 @@ Do not add a second owner workspace to an existing vault without a separately de
 
 ## Safe v4 design requirements — implementation contract
 
-The detailed, table-by-table migration and verification contract is maintained in [`ROOM_V4_MIGRATION_CONTRACT.md`](ROOM_V4_MIGRATION_CONTRACT.md). It is a design artifact only; no v4 entity, migration, DAO, repository, or fresh-install schema change has been applied yet.
+The detailed migration and verification contract is maintained in [`ROOM_V4_MIGRATION_CONTRACT.md`](ROOM_V4_MIGRATION_CONTRACT.md). PR #27 implements part of it on the feature branch; it must remain unmerged until every release gate is verified.
 
 
 
@@ -71,7 +71,8 @@ These are containment controls, not a replacement for explicit persisted owner a
 
 ## Current migration contract
 
-- Current Room version remains v3.
+- `main` remains on Room v3 until PR #27 is complete and merged.
+- PR #27 feature branch is Room v4 and remains work in progress.
 - Supported migrations are v1→v2→v3 and v2→v3.
 - Destructive migration fallback is forbidden.
 - Existing v3 database data is not modified by this audit.
