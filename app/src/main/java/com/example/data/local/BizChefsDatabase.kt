@@ -438,7 +438,7 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 CREATE TRIGGER IF NOT EXISTS trg_business_tasks_owner_guard_update
                 BEFORE UPDATE OF ownerId, businessId, assignedAgentId ON business_tasks
                 FOR EACH ROW
-                WHEN NEW.ownerId IS NOT OLD.ownerId
+                WHEN NEW.ownerId IS NOT OLD.ownerId OR (NEW.ownerId IS NULL OR NOT EXISTS (SELECT 1 FROM owner_workspaces WHERE ownerId = NEW.ownerId) OR (NEW.businessId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM businesses b WHERE b.id = NEW.businessId AND b.ownerId = NEW.ownerId)) OR (NEW.assignedAgentId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ai_agents a WHERE a.id = NEW.assignedAgentId AND a.ownerId = NEW.ownerId AND (a.businessId IS NULL OR a.businessId = NEW.businessId))))
                 BEGIN
                     SELECT RAISE(ABORT, 'business_tasks ownership is immutable');
                 END
@@ -456,7 +456,7 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 CREATE TRIGGER IF NOT EXISTS trg_notifications_owner_guard_update
                 BEFORE UPDATE OF ownerId, businessId ON notifications
                 FOR EACH ROW
-                WHEN NEW.ownerId IS NOT OLD.ownerId
+                WHEN NEW.ownerId IS NOT OLD.ownerId OR (NEW.ownerId IS NULL OR NOT EXISTS (SELECT 1 FROM owner_workspaces WHERE ownerId = NEW.ownerId) OR (NEW.businessId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM businesses b WHERE b.id = NEW.businessId AND b.ownerId = NEW.ownerId)))
                 BEGIN
                     SELECT RAISE(ABORT, 'notifications ownership is immutable');
                 END
@@ -474,7 +474,7 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 CREATE TRIGGER IF NOT EXISTS trg_audit_events_owner_guard_update
                 BEFORE UPDATE OF ownerId, actorId, actorRole, businessId ON audit_events
                 FOR EACH ROW
-                WHEN NEW.ownerId IS NOT OLD.ownerId
+                WHEN NEW.ownerId IS NOT OLD.ownerId OR (NEW.ownerId IS NULL OR NOT EXISTS (SELECT 1 FROM owner_workspaces WHERE ownerId = NEW.ownerId) OR (NEW.businessId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM businesses b WHERE b.id = NEW.businessId AND b.ownerId = NEW.ownerId)) OR (NEW.actorRole = 'OWNER' AND NEW.actorId != NEW.ownerId) OR (NEW.actorRole = 'OPERATOR' AND NOT EXISTS (SELECT 1 FROM ai_agents a WHERE a.id = NEW.actorId AND a.ownerId = NEW.ownerId AND (a.businessId IS NULL OR a.businessId = NEW.businessId))))
                 BEGIN
                     SELECT RAISE(ABORT, 'audit_events ownership is immutable');
                 END
@@ -492,7 +492,7 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 CREATE TRIGGER IF NOT EXISTS trg_automation_rules_owner_guard_update
                 BEFORE UPDATE OF ownerId, businessId ON automation_rules
                 FOR EACH ROW
-                WHEN NEW.ownerId IS NOT OLD.ownerId
+                WHEN NEW.ownerId IS NOT OLD.ownerId OR (NEW.ownerId IS NULL OR NOT EXISTS (SELECT 1 FROM owner_workspaces WHERE ownerId = NEW.ownerId) OR (NEW.businessId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM businesses b WHERE b.id = NEW.businessId AND b.ownerId = NEW.ownerId)))
                 BEGIN
                     SELECT RAISE(ABORT, 'automation_rules ownership is immutable');
                 END
@@ -510,7 +510,7 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 CREATE TRIGGER IF NOT EXISTS trg_automation_logs_owner_guard_update
                 BEFORE UPDATE OF ownerId, ruleId, businessId ON automation_logs
                 FOR EACH ROW
-                WHEN NEW.ownerId IS NOT OLD.ownerId
+                WHEN NEW.ownerId IS NOT OLD.ownerId OR (NEW.ownerId IS NULL OR NOT EXISTS (SELECT 1 FROM owner_workspaces WHERE ownerId = NEW.ownerId) OR NOT EXISTS (SELECT 1 FROM automation_rules r WHERE r.id = NEW.ruleId AND r.ownerId = NEW.ownerId AND r.businessId IS NEW.businessId) OR (NEW.businessId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM businesses b WHERE b.id = NEW.businessId AND b.ownerId = NEW.ownerId)))
                 BEGIN
                     SELECT RAISE(ABORT, 'automation_logs ownership is immutable');
                 END
@@ -528,7 +528,7 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 CREATE TRIGGER IF NOT EXISTS trg_assistant_messages_owner_guard_update
                 BEFORE UPDATE OF ownerId, agentId, businessId ON assistant_messages
                 FOR EACH ROW
-                WHEN NEW.ownerId IS NOT OLD.ownerId
+                WHEN NEW.ownerId IS NOT OLD.ownerId OR (NEW.ownerId IS NULL OR NOT EXISTS (SELECT 1 FROM owner_workspaces WHERE ownerId = NEW.ownerId) OR (NEW.agentId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ai_agents a WHERE a.id = NEW.agentId AND a.ownerId = NEW.ownerId AND (a.businessId IS NULL OR a.businessId = NEW.businessId))) OR (NEW.businessId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM businesses b WHERE b.id = NEW.businessId AND b.ownerId = NEW.ownerId)))
                 BEGIN
                     SELECT RAISE(ABORT, 'assistant_messages ownership is immutable');
                 END
@@ -546,7 +546,7 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 CREATE TRIGGER IF NOT EXISTS trg_channel_configs_owner_guard_update
                 BEFORE UPDATE OF ownerId, channelName ON channel_configs
                 FOR EACH ROW
-                WHEN NEW.ownerId IS NOT OLD.ownerId
+                WHEN NEW.ownerId IS NOT OLD.ownerId OR (NEW.ownerId IS NULL OR NOT EXISTS (SELECT 1 FROM owner_workspaces WHERE ownerId = NEW.ownerId))
                 BEGIN
                     SELECT RAISE(ABORT, 'channel_configs ownership is immutable');
                 END
@@ -1457,7 +1457,7 @@ abstract class BizChefsDatabase : RoomDatabase() {
                     UPDATE business_tasks
                     SET ownerId = (
                         SELECT CASE
-                            WHEN b.ownerId IS NOT NULL AND a.ownerId IS NOT NULL AND b.ownerId = a.ownerId THEN b.ownerId
+                            WHEN b.ownerId IS NOT NULL AND a.ownerId IS NOT NULL AND b.ownerId = a.ownerId AND (a.businessId IS NULL OR a.businessId = b.id) THEN b.ownerId
                             WHEN b.ownerId IS NOT NULL AND assignedAgentId IS NULL THEN b.ownerId
                             WHEN b.ownerId IS NULL AND a.ownerId IS NOT NULL AND businessId IS NULL THEN a.ownerId
                             ELSE NULL
