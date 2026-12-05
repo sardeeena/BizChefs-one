@@ -319,7 +319,7 @@ data class AutomationRuleEntity(
         Index(value = ["ownerId"]),
         Index(value = ["ruleId", "timestamp"]),
         Index(value = ["businessId"]),
-        Index(value = ["ownerId", "idempotencyKey"], unique = true)
+        Index(value = ["ownerId", "idempotencyKey"])
     ]
 )
 data class AutomationLogEntity(
@@ -630,7 +630,8 @@ fun AssistantMessageEntity.toDomain() = AssistantMessage(
     payloadHash = payloadHash,
     approvalId = approvalId,
     actionResolved = actionResolved,
-    createdAt = createdAt
+    createdAt = createdAt,
+    ownerId = ownerId
 )
 fun AssistantMessage.toEntity(ownerId: String?) = AssistantMessageEntity(
     id = id,
