@@ -1280,6 +1280,31 @@ abstract class BizChefsDatabase : RoomDatabase() {
                     db.execSQL("CREATE INDEX IF NOT EXISTS `index_${table}_ownerId` ON `$table` (`ownerId`)")
                 }
 
+                // Rebuild globally keyed v3 channel configs. Legacy rows receive stable IDs
+                // but remain unattributed (NULL ownerId) and are never adopted by an owner.
+                db.execSQL("""
+                    CREATE TABLE `channel_configs_new` (
+                        `id` TEXT NOT NULL,
+                        `ownerId` TEXT,
+                        `channelName` TEXT NOT NULL,
+                        `configuredAccount` TEXT NOT NULL,
+                        `connected` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                """.trimIndent())
+                db.execSQL("""
+                    INSERT INTO `channel_configs_new`
+                        (`id`, `ownerId`, `channelName`, `configuredAccount`, `connected`, `updatedAt`)
+                    SELECT 'legacy_channel_' || lower(hex(`channelName`)), NULL, `channelName`,
+                           `configuredAccount`, `connected`, `updatedAt`
+                    FROM `channel_configs`
+                """.trimIndent())
+                db.execSQL("DROP TABLE `channel_configs`")
+                db.execSQL("ALTER TABLE `channel_configs_new` RENAME TO `channel_configs`")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_channel_configs_ownerId` ON `channel_configs` (`ownerId`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_channel_configs_ownerId_channelName` ON `channel_configs` (`ownerId`, `channelName`)")
+
                 // Tasks: attribute only when all available parent relationships agree.
                 db.execSQL("""
                     UPDATE business_tasks
