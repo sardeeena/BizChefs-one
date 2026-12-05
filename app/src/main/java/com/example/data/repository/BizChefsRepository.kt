@@ -161,7 +161,10 @@ class BizChefsRepository(
      * any quarantine records until a reviewed schema migration adds trustworthy
      * owner attribution (ambiguous rows must remain unassigned).
      */
-    val legacyQuarantineFlow: Flow<List<LegacyQuarantineRecord>> = flowOf(emptyList())
+    val legacyQuarantineFlow: Flow<List<LegacyQuarantineRecord>> = sessionFlow.flatMapLatest { session ->
+        if (!session.isUnlocked || session.ownerId.isBlank()) flowOf(emptyList())
+        else db.legacyQuarantineDao().observeForOwner(session.ownerId).map { rows -> rows.map { it.toDomain() } }
+    }
 
     val communicationsFlow: Flow<List<CommunicationIntegration>> = sessionFlow.flatMapLatest { session ->
         if (!session.isUnlocked || session.ownerId.isBlank()) {
