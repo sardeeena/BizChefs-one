@@ -105,31 +105,16 @@ class BizChefsRepository(
         else db.businessTaskDao().observeTasksForOwner(session.ownerId).map { rows -> rows.map { it.toDomain() } }
     }
 
-    val approvalsFlow: Flow<List<ApprovalRequest>> = combine(
-        sessionFlow,
-        allOwnedBusinessIdsFlow,
-        agentsFlow,
-        db.approvalRequestDao().observeAllApprovals()
-    ) { session, ownedIds, ownedAgents, approvals ->
-        if (!session.isUnlocked) emptyList()
-        else {
-            val ownedAgentIds = ownedAgents.mapTo(HashSet()) { it.id }
-            approvals.filter {
-                it.agentId in ownedAgentIds && (it.businessId == null || it.businessId in ownedIds)
-            }.map { it.toDomain() }
-        }
+    val approvalsFlow: Flow<List<ApprovalRequest>> = sessionFlow.flatMapLatest { session ->
+        if (!session.isUnlocked || session.ownerId.isBlank()) flowOf(emptyList())
+        else db.approvalRequestDao().observeForOwner(session.ownerId)
+            .map { rows -> rows.map { it.toDomain() } }
     }
 
-    val financialRecordsFlow: Flow<List<FinancialRecord>> = combine(
-        sessionFlow,
-        allOwnedBusinessIdsFlow,
-        db.financialRecordDao().observeAllRecords()
-    ) { session, ownedIds, records ->
-        if (!session.isUnlocked) emptyList()
-        else {
-            records.filter { it.businessId in ownedIds }
-                .map { it.toDomain() }
-        }
+    val financialRecordsFlow: Flow<List<FinancialRecord>> = sessionFlow.flatMapLatest { session ->
+        if (!session.isUnlocked || session.ownerId.isBlank()) flowOf(emptyList())
+        else db.financialRecordDao().observeForOwner(session.ownerId)
+            .map { rows -> rows.map { it.toDomain() } }
     }
 
     val notificationsFlow: Flow<List<NotificationItem>> = sessionFlow.flatMapLatest { session ->
@@ -182,14 +167,12 @@ class BizChefsRepository(
         }
     }
 
-    fun observeMembersForBusiness(businessId: String): Flow<List<BusinessMember>> = combine(
-        sessionFlow,
-        allOwnedBusinessIdsFlow,
-        db.businessMemberDao().observeMembersForBusiness(businessId)
-    ) { session, ownedIds, members ->
-        val ownsTarget = session.isUnlocked && businessId in ownedIds
-        if (!ownsTarget) emptyList() else members.map { it.toDomain() }
-    }
+    fun observeMembersForBusiness(businessId: String): Flow<List<BusinessMember>> =
+        sessionFlow.flatMapLatest { session ->
+            if (!session.isUnlocked || session.ownerId.isBlank()) flowOf(emptyList())
+            else db.businessMemberDao().observeMembersForOwner(businessId, session.ownerId)
+                .map { rows -> rows.map { it.toDomain() } }
+        }
 
     fun observeConversation(conversationKey: String): Flow<List<AssistantMessage>> =
         sessionFlow.flatMapLatest { session ->
@@ -198,10 +181,9 @@ class BizChefsRepository(
                 .observeConversationForOwner(conversationKey, session.ownerId)
                 .map { messages ->
                     messages.filter { message ->
-                        val agent = message.agentId?.let { db.aiAgentDao().getById(it) }
+                        val agent = message.agentId?.let { db.aiAgentDao().getByIdForOwner(it, session.ownerId) }
                         agent != null &&
-                            agent.ownerId == session.ownerId &&
-                            (message.businessId == null || db.businessDao().getById(message.businessId)?.ownerId == session.ownerId) &&
+                            (message.businessId == null || db.businessDao().getByIdForOwner(message.businessId, session.ownerId) != null) &&
                             (agent.businessId == null || agent.businessId == message.businessId)
                     }.map { it.toDomain() }
                 }
