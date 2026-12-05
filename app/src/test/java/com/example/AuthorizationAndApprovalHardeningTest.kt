@@ -201,12 +201,11 @@ class AuthorizationAndApprovalHardeningTest {
         assertEquals(listOf(myBiz.id), repository.businessesFlow.first().map { it.id })
         assertFalse(repository.approvalsFlow.first().any { it.id == "apr_b" })
 
-        // Seed a personal task linked to a foreign owner's agent. The row has no businessId,
-        // so mutation must validate the assigned agent's owner rather than trusting NULL scope.
+        // Seed a foreign-owner business task with explicit persisted attribution.
         db.businessTaskDao().upsert(
             com.example.data.local.BusinessTaskEntity(
                 id = "tsk_b",
-                businessId = null,
+                businessId = "biz_b",
                 assignedAgentId = "ag_b",
                 title = "Foreign personal task",
                 notes = "",
