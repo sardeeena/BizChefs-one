@@ -119,9 +119,10 @@ fun BizChefsApp(
 
     val isArabic = state.session.language == AppLanguage.ARABIC
     val baseContext = LocalContext.current
-    val locale = remember(state.session.language) { Locale(state.session.language.code) }
-    val localizedContext = remember(baseContext, locale) {
-        val config = Configuration(baseContext.resources.configuration)
+    val baseConfiguration = LocalConfiguration.current
+    val locale = remember(state.session.language) { Locale.forLanguageTag(state.session.language.code) }
+    val localizedContext = remember(baseContext, baseConfiguration, locale) {
+        val config = Configuration(baseConfiguration)
         config.setLocale(locale)
         config.setLayoutDirection(locale)
         baseContext.createConfigurationContext(config)

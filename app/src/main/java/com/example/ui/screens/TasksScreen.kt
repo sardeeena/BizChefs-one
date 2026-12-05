@@ -93,7 +93,7 @@ fun TasksScreen(
             }
         }
 
-        TabRow(
+        SecondaryTabRow(
             selectedTabIndex = selectedTab,
             containerColor = palette.card,
             contentColor = palette.gold

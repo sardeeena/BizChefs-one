@@ -521,6 +521,7 @@ fun ApprovalRequest.toEntity() = ApprovalRequestEntity(
     executionOutcome = executionOutcome
 )
 
+@Suppress("DEPRECATION")
 fun FinancialRecordEntity.toDomain() = FinancialRecord(
     id = id,
     businessId = businessId,

@@ -1,13 +1,20 @@
 package com.example
 
+import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
+import android.view.View
+import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.annotation.VisibleForTesting
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
@@ -17,11 +24,12 @@ import com.example.ui.navigation.BizChefsApp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
 
     private lateinit var appContainer: AppContainer
+    private var resolvedInitialThemeMode by mutableStateOf<ThemeMode?>(null)
 
     private val sessionLifecycleObserver = object : DefaultLifecycleObserver {
         override fun onResume(owner: LifecycleOwner) {
@@ -43,25 +51,61 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        appContainer = AppContainer(applicationContext)
-        val initialThemeMode = runBlocking(Dispatchers.IO) {
-            appContainer.uiPreferences.settingsFlow.first().themeMode
+        appContainer = containerFactory(applicationContext)
+
+        // Apply DayNight-aligned bars immediately without blocking the main thread.
+        applySystemBars(resolveIsDark(ThemeMode.SYSTEM))
+
+        val contentView: View = findViewById(android.R.id.content)
+        val preDrawListener = object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (resolvedInitialThemeMode != null || isFinishing || isDestroyed) {
+                    if (contentView.viewTreeObserver.isAlive) {
+                        contentView.viewTreeObserver.removeOnPreDrawListener(this)
+                    }
+                    return true
+                }
+                return false
+            }
         }
+        contentView.viewTreeObserver.addOnPreDrawListener(preDrawListener)
+
+        lifecycle.addObserver(sessionLifecycleObserver)
+        setContent {
+            val initialTheme = resolvedInitialThemeMode
+            if (initialTheme != null) {
+                BizChefsApp(
+                    container = appContainer,
+                    initialThemeMode = initialTheme,
+                    onDarkThemeResolved = ::applySystemBars
+                )
+            }
+        }
+
+        lifecycleScope.launch {
+            val loadedThemeMode = try {
+                withContext(Dispatchers.IO) {
+                    appContainer.uiPreferences.settingsFlow.first().themeMode
+                }
+            } catch (_: Exception) {
+                ThemeMode.SYSTEM
+            }
+            applySystemBars(resolveIsDark(loadedThemeMode))
+            resolvedInitialThemeMode = loadedThemeMode
+            if (contentView.viewTreeObserver.isAlive) {
+                contentView.viewTreeObserver.removeOnPreDrawListener(preDrawListener)
+            }
+            contentView.invalidate()
+        }
+    }
+
+    private fun resolveIsDark(themeMode: ThemeMode): Boolean {
         val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
-        val initialIsDark = when (initialThemeMode) {
+        return when (themeMode) {
             ThemeMode.DARK -> true
             ThemeMode.LIGHT -> false
             ThemeMode.SYSTEM -> systemDark
-        }
-        applySystemBars(initialIsDark)
-        lifecycle.addObserver(sessionLifecycleObserver)
-        setContent {
-            BizChefsApp(
-                container = appContainer,
-                initialThemeMode = initialThemeMode,
-                onDarkThemeResolved = ::applySystemBars
-            )
         }
     }
 
@@ -86,5 +130,10 @@ class MainActivity : ComponentActivity() {
         if (::appContainer.isInitialized) {
             appContainer.voiceController.release()
         }
+    }
+
+    companion object {
+        @VisibleForTesting
+        internal var containerFactory: (Context) -> AppContainer = { AppContainer(it) }
     }
 }

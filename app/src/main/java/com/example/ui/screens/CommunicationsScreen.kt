@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.automirrored.outlined.Message
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.*
@@ -88,7 +89,7 @@ fun CommunicationsScreen(
                 IntegrationStatus.NOT_YET_IMPLEMENTED -> Triple(stringResource(R.string.comms_status_unimplemented), palette.cobalt, palette.cobaltContainer)
             }
             val icon = when (item.channel) {
-                CommunicationChannel.WHATSAPP -> Icons.Outlined.Chat
+                CommunicationChannel.WHATSAPP -> Icons.AutoMirrored.Outlined.Chat
                 CommunicationChannel.SMS -> Icons.Outlined.Sms
                 CommunicationChannel.TELEGRAM -> Icons.AutoMirrored.Outlined.Send
                 CommunicationChannel.FACEBOOK_MESSENGER -> Icons.AutoMirrored.Outlined.Message

@@ -39,6 +39,31 @@ jobs:
       - name: Compile Debug APK
         run: gradle :app:assembleDebug
 
+      - name: Verify 16 KB Page-Size Native & APK Alignment
+        run: |
+          "$ANDROID_SDK_ROOT/build-tools/36.0.0/zipalign" -c -P 16 -v 4 app/build/outputs/apk/debug/app-debug.apk
+          python3 -c '
+          import struct, zipfile
+          with zipfile.ZipFile("app/build/outputs/apk/debug/app-debug.apk") as z:
+              for name in sorted(z.namelist()):
+                  if not name.endswith(".so"): continue
+                  data = z.read(name)
+                  ei_class = data[4]
+                  if ei_class == 2:
+                      e_phoff = struct.unpack_from("<Q", data, 32)[0]
+                      e_phentsize, e_phnum = struct.unpack_from("<HH", data, 54)
+                      for i in range(e_phnum):
+                          p_type, _, _, _, _, _, _, p_align = struct.unpack_from("<IIQQQQQQ", data, e_phoff + i * e_phentsize)
+                          if p_type == 1: assert p_align >= 0x4000, f"{name} p_align={hex(p_align)}"
+                  else:
+                      e_phoff = struct.unpack_from("<I", data, 28)[0]
+                      e_phentsize, e_phnum = struct.unpack_from("<HH", data, 42)
+                      for i in range(e_phnum):
+                          p_type, _, _, _, _, _, _, p_align = struct.unpack_from("<IIIIIIII", data, e_phoff + i * e_phentsize)
+                          if p_type == 1: assert p_align >= 0x4000, f"{name} p_align={hex(p_align)}"
+                  print(f"Verified 16KB ELF PT_LOAD alignment: {name}")
+          '
+
       - name: Generate and validate Room v4 fresh-install SQL
         run: python3 scripts/generate_fresh_install_v4.py
 

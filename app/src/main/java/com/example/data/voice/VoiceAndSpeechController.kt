@@ -44,7 +44,7 @@ class VoiceAndSpeechController(private val context: Context) : TextToSpeech.OnIn
     fun speak(text: String, language: AppLanguage) {
         val engine = tts ?: return
         if (!_state.value.isTtsReady) return
-        val locale = if (language == AppLanguage.ARABIC) Locale("ar") else Locale.US
+        val locale = if (language == AppLanguage.ARABIC) Locale.forLanguageTag("ar") else Locale.US
         engine.language = locale
         val cleanText = text.replace(Regex("\\[.*?\\]"), "").trim()
         engine.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, "bizchefs_tts_${System.currentTimeMillis()}")

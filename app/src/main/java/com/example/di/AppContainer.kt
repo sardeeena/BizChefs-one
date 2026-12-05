@@ -10,24 +10,31 @@ import com.example.data.local.VaultPreferences
 import com.example.data.repository.BizChefsRepository
 import com.example.data.voice.VoiceAndSpeechController
 import com.example.security.AndroidKeystoreCryptoBox
+import com.example.security.CryptoBox
 
-class AppContainer(context: Context) {
+class AppContainer(
+    context: Context,
+    databaseOverride: BizChefsDatabase? = null,
+    uiPreferencesOverride: UiPreferences? = null,
+    cryptoBoxOverride: CryptoBox? = null,
+    vaultPreferencesOverride: VaultPreferences? = null
+) {
     private val appContext = context.applicationContext
 
     val database: BizChefsDatabase by lazy {
-        BizChefsDatabase.getInstance(appContext)
+        databaseOverride ?: BizChefsDatabase.getInstance(appContext)
     }
 
     val uiPreferences: UiPreferences by lazy {
-        UiPreferences(appContext)
+        uiPreferencesOverride ?: UiPreferences(appContext)
     }
 
-    val cryptoBox: AndroidKeystoreCryptoBox by lazy {
-        AndroidKeystoreCryptoBox()
+    val cryptoBox: CryptoBox by lazy {
+        cryptoBoxOverride ?: AndroidKeystoreCryptoBox()
     }
 
     val vaultPreferences: VaultPreferences by lazy {
-        VaultPreferences(
+        vaultPreferencesOverride ?: VaultPreferences(
             context = appContext,
             uiPreferences = uiPreferences,
             cryptoBox = cryptoBox

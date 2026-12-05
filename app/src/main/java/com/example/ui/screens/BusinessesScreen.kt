@@ -263,7 +263,7 @@ private fun BusinessDetailWorkspace(
             )
         }
 
-        ScrollableTabRow(
+        SecondaryScrollableTabRow(
             selectedTabIndex = selectedTab,
             containerColor = palette.card,
             contentColor = palette.gold,

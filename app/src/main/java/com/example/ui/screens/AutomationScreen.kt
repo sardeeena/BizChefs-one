@@ -86,7 +86,7 @@ fun AutomationScreen(
             }
         }
 
-        TabRow(
+        SecondaryTabRow(
             selectedTabIndex = selectedTab,
             containerColor = palette.card,
             contentColor = palette.gold
