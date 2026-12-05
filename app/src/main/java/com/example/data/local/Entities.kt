@@ -457,8 +457,7 @@ fun AiAgentEntity.toDomain() = AiAgent(
     requireOwnerApproval = requireOwnerApproval,
     status = AgentStatus.entries.firstOrNull { it.name == status } ?: AgentStatus.ACTIVE,
     lastActiveAt = lastActiveAt,
-    createdAt = createdAt,
-    ownerId = ownerId
+    createdAt = createdAt
 )
 fun AiAgent.toEntity() = AiAgentEntity(
     id = id,
