@@ -1458,13 +1458,13 @@ abstract class BizChefsDatabase : RoomDatabase() {
                     INSERT OR IGNORE INTO legacy_quarantine
                         (id, sourceTable, sourceRowId, missingParentTable, missingParentId,
                          resolution, reason, rawRowPayload, quarantinedAt, ownerId)
-                    SELECT 'v4_owner_conflict_task_' || id, 'business_tasks', id,
-                           'owner_attribution', COALESCE(assignedAgentId, businessId),
+                    SELECT 'v4_owner_conflict_task_' || t.id, 'business_tasks', t.id,
+                           'owner_attribution', COALESCE(t.assignedAgentId, t.businessId),
                            'QUARANTINED', 'Business and assigned-agent ownership/scope conflict',
-                           'id=' || id || ';businessId=' || COALESCE(businessId, '<null>') ||
-                           ';assignedAgentId=' || COALESCE(assignedAgentId, '<null>') ||
-                           ';title=' || title || ';notes=' || notes || ';status=' || status ||
-                           ';priority=' || priority || ';dueAt=' || dueAt || ';createdAt=' || createdAt,
+                           'id=' || id || ';businessId=' || COALESCE(t.businessId, '<null>') ||
+                           ';assignedAgentId=' || COALESCE(t.assignedAgentId, '<null>') ||
+                           ';title=' || t.title || ';notes=' || t.notes || ';status=' || t.status ||
+                           ';priority=' || t.priority || ';dueAt=' || t.dueAt || ';createdAt=' || t.createdAt,
                            createdAt, NULL
                     FROM business_tasks t
                     JOIN businesses b ON b.id = t.businessId
