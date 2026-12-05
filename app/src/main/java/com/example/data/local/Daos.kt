@@ -248,24 +248,10 @@ interface AutomationDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun upsertRule(entity: AutomationRuleEntity)
 
-    @Query(
-        """
-        UPDATE automation_rules SET enabled = :enabled
-        WHERE id = :id AND ownerId = :ownerId
-            businessId IN (SELECT id FROM businesses WHERE ownerId = :ownerId)
-        )
-        """
-    )
+    @Query("UPDATE automation_rules SET enabled = :enabled WHERE id = :id AND ownerId = :ownerId")
     suspend fun setEnabled(id: String, enabled: Boolean, ownerId: String): Int
 
-    @Query(
-        """
-        UPDATE automation_rules SET lastRunAt = :lastRunAt
-        WHERE id = :id AND ownerId = :ownerId
-            businessId IN (SELECT id FROM businesses WHERE ownerId = :ownerId)
-        )
-        """
-    )
+    @Query("UPDATE automation_rules SET lastRunAt = :lastRunAt WHERE id = :id AND ownerId = :ownerId")
     suspend fun updateLastRun(id: String, lastRunAt: Long, ownerId: String): Int
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
