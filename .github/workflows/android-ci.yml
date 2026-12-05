@@ -128,3 +128,94 @@ jobs:
           arch: x86_64
           profile: pixel_6
           script: gradle :app:connectedDebugAndroidTest
+
+  release-build-verification:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 9.3.1
+
+      # Ephemeral CI-only key: never use it to publish or update the production app.
+      - name: Generate ephemeral CI signing key
+        env:
+          STORE_PASSWORD: ci-only-store-password
+          KEY_PASSWORD: ci-only-key-password
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+        run: |
+          keytool -genkeypair -v \
+            -keystore "$KEYSTORE_PATH" \
+            -storepass "$STORE_PASSWORD" \
+            -alias upload \
+            -keypass "$KEY_PASSWORD" \
+            -keyalg RSA -keysize 2048 -validity 2 \
+            -dname "CN=CI Only,O=BizChefs One,C=EG"
+
+      - name: Build R8-minified release APK and AAB
+        env:
+          STORE_PASSWORD: ci-only-store-password
+          KEY_PASSWORD: ci-only-key-password
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+        run: gradle :app:assembleRelease :app:bundleRelease
+
+      - name: Verify release artifacts, R8, signature and 16 KB alignment
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/release/app-release.apk
+          AAB=app/build/outputs/bundle/release/app-release.aab
+          MAPPING=app/build/outputs/mapping/release/mapping.txt
+          TOOLS="$ANDROID_SDK_ROOT/build-tools/36.0.0"
+          test -s "$APK"
+          test -s "$AAB"
+          test -s "$MAPPING"
+          "$TOOLS/apksigner" verify --verbose "$APK"
+          "$TOOLS/zipalign" -c -P 16 -v 4 "$APK"
+          python3 - <<'PY'
+          import struct, zipfile
+          apk = 'app/build/outputs/apk/release/app-release.apk'
+          with zipfile.ZipFile(apk) as z:
+              libs = [n for n in z.namelist() if n.endswith('.so')]
+              for name in libs:
+                  b = z.read(name)
+                  if b[:4] != b'\x7fELF': raise SystemExit(f'Invalid ELF: {name}')
+                  if b[4] == 2:
+                      off = struct.unpack_from('<Q', b, 32)[0]
+                      size, count = struct.unpack_from('<HH', b, 54)
+                      fmt = '<IIQQQQQQ'
+                  elif b[4] == 1:
+                      off = struct.unpack_from('<I', b, 28)[0]
+                      size, count = struct.unpack_from('<HH', b, 42)
+                      fmt = '<IIIIIIII'
+                  else: raise SystemExit(f'Unknown ELF class: {name}')
+                  for i in range(count):
+                      ph = struct.unpack_from(fmt, b, off + i * size)
+                      if ph[0] == 1 and ph[-1] < 0x4000:
+                          raise SystemExit(f'{name}: PT_LOAD alignment below 16 KB')
+                  print(f'16 KB ELF alignment verified: {name}')
+          with zipfile.ZipFile('app/build/outputs/bundle/release/app-release.aab') as z:
+              names = z.namelist()
+              assert 'BundleConfig.pb' in names and any(n.startswith('base/') for n in names)
+          print(f'Release verification passed; checked {len(libs)} native libraries.')
+          PY
+
+      - name: Upload release verification artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-verification
+          path: |
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/bundle/release/app-release.aab
+            app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+          retention-days: 7
