@@ -125,8 +125,10 @@ interface BusinessTaskDao {
                 )
             )
             OR (
-                businessId IS NULL AND assignedAgentId IN (
-                    SELECT id FROM ai_agents WHERE ownerId = :ownerId AND businessId IS NULL
+                businessId IS NULL AND (
+                    assignedAgentId IS NULL OR assignedAgentId IN (
+                        SELECT id FROM ai_agents WHERE ownerId = :ownerId AND businessId IS NULL
+                    )
                 )
             )
         )
@@ -150,8 +152,10 @@ interface BusinessTaskDao {
                 )
             )
             OR (
-                businessId IS NULL AND assignedAgentId IN (
-                    SELECT id FROM ai_agents WHERE ownerId = :ownerId AND businessId IS NULL
+                businessId IS NULL AND (
+                    assignedAgentId IS NULL OR assignedAgentId IN (
+                        SELECT id FROM ai_agents WHERE ownerId = :ownerId AND businessId IS NULL
+                    )
                 )
             )
         )
