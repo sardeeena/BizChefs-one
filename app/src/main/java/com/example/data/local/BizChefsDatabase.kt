@@ -1461,7 +1461,7 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_channel_configs_ownerId` ON `channel_configs` (`ownerId`)")
                 db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_channel_configs_ownerId_channelName` ON `channel_configs` (`ownerId`, `channelName`)")
                 db.execSQL("DROP INDEX IF EXISTS `index_automation_logs_idempotencyKey`")
-                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_automation_logs_ownerId_idempotencyKey` ON `automation_logs` (`ownerId`, `idempotencyKey`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_automation_logs_ownerId_idempotencyKey` ON `automation_logs` (`ownerId`, `idempotencyKey`)")
 
                 // Preserve full source snapshots when present parents disagree. These
                 // records remain ownerless and are never exposed to an unlocked owner.
