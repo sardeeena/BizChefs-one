@@ -177,6 +177,12 @@ interface ApprovalRequestDao {
     @Query("SELECT * FROM approval_requests WHERE id = :id AND EXISTS (SELECT 1 FROM ai_agents a WHERE a.id = approval_requests.agentId AND a.ownerId = :ownerId AND (a.businessId IS NULL OR a.businessId = approval_requests.businessId)) AND (businessId IS NULL OR EXISTS (SELECT 1 FROM businesses b WHERE b.id = approval_requests.businessId AND b.ownerId = :ownerId)) LIMIT 1")
     suspend fun getByIdForOwner(id: String, ownerId: String): ApprovalRequestEntity?
 
+    @Query("SELECT * FROM approval_requests WHERE actionId = :actionId AND EXISTS (SELECT 1 FROM ai_agents a WHERE a.id = approval_requests.agentId AND a.ownerId = :ownerId AND (a.businessId IS NULL OR a.businessId = approval_requests.businessId)) AND (businessId IS NULL OR EXISTS (SELECT 1 FROM businesses b WHERE b.id = approval_requests.businessId AND b.ownerId = :ownerId)) LIMIT 1")
+    suspend fun getByActionIdForOwner(actionId: String, ownerId: String): ApprovalRequestEntity?
+
+    @Query("SELECT EXISTS(SELECT 1 FROM approval_requests WHERE actionId = :actionId)")
+    suspend fun actionIdExists(actionId: String): Boolean
+
     @Query("SELECT * FROM approval_requests ORDER BY createdAt DESC")
     fun observeAllApprovals(): Flow<List<ApprovalRequestEntity>>
 
