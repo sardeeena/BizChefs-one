@@ -108,10 +108,8 @@ interface BusinessTaskDao {
                 )
             )
             OR (
-                businessId IS NULL AND (
-                    assignedAgentId IS NULL OR assignedAgentId IN (
-                        SELECT id FROM ai_agents WHERE ownerId = :ownerId AND businessId IS NULL
-                    )
+                businessId IS NULL AND assignedAgentId IN (
+                    SELECT id FROM ai_agents WHERE ownerId = :ownerId AND businessId IS NULL
                 )
             )
         )
@@ -135,10 +133,8 @@ interface BusinessTaskDao {
                 )
             )
             OR (
-                businessId IS NULL AND (
-                    assignedAgentId IS NULL OR assignedAgentId IN (
-                        SELECT id FROM ai_agents WHERE ownerId = :ownerId AND businessId IS NULL
-                    )
+                businessId IS NULL AND assignedAgentId IN (
+                    SELECT id FROM ai_agents WHERE ownerId = :ownerId AND businessId IS NULL
                 )
             )
         )
@@ -211,7 +207,7 @@ interface NotificationDao {
         """
         UPDATE notifications SET isRead = 1
         WHERE id = :id AND (
-            businessId IS NULL OR businessId IN (SELECT id FROM businesses WHERE ownerId = :ownerId)
+            businessId IN (SELECT id FROM businesses WHERE ownerId = :ownerId)
         )
         """
     )
@@ -252,7 +248,7 @@ interface AutomationDao {
         """
         UPDATE automation_rules SET enabled = :enabled
         WHERE id = :id AND (
-            businessId IS NULL OR businessId IN (SELECT id FROM businesses WHERE ownerId = :ownerId)
+            businessId IN (SELECT id FROM businesses WHERE ownerId = :ownerId)
         )
         """
     )
@@ -262,7 +258,7 @@ interface AutomationDao {
         """
         UPDATE automation_rules SET lastRunAt = :lastRunAt
         WHERE id = :id AND (
-            businessId IS NULL OR businessId IN (SELECT id FROM businesses WHERE ownerId = :ownerId)
+            businessId IN (SELECT id FROM businesses WHERE ownerId = :ownerId)
         )
         """
     )
@@ -275,7 +271,7 @@ interface AutomationDao {
         """
         DELETE FROM automation_rules
         WHERE id = :id AND (
-            businessId IS NULL OR businessId IN (SELECT id FROM businesses WHERE ownerId = :ownerId)
+            businessId IN (SELECT id FROM businesses WHERE ownerId = :ownerId)
         )
         """
     )

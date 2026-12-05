@@ -60,7 +60,8 @@ class DaoOwnerScopeTest {
             assertEquals(1, db.notificationDao().markRead("notification_a", "owner_a"))
             assertEquals(0, db.notificationDao().markRead("notification_b", "owner_a"))
             assertEquals(1, db.notificationDao().markRead("notification_b", "owner_b"))
-            assertEquals(1, db.notificationDao().markRead("notification_global", "owner_a"))
+            assertEquals(0, db.notificationDao().markRead("notification_global", "owner_a"))
+            assertEquals(false, db.notificationDao().getById("notification_global")!!.isRead)
 
             db.automationDao().upsertRule(rule("rule_a", "business_a"))
             db.automationDao().upsertRule(rule("rule_b", "business_b"))

@@ -111,7 +111,7 @@ class BizChefsRepository(
             val ownedAgentIds = ownedAgents.mapTo(HashSet()) { it.id }
             tasks.filter {
                 (it.businessId != null && it.businessId in ownedIds) ||
-                    (it.businessId == null && (it.assignedAgentId == null || it.assignedAgentId in ownedAgentIds))
+                    (it.businessId == null && it.assignedAgentId != null && it.assignedAgentId in ownedAgentIds)
             }.map { it.toDomain() }
         }
     }
@@ -150,7 +150,7 @@ class BizChefsRepository(
     ) { session, ownedIds, notifications ->
         if (!session.isUnlocked) emptyList()
         else {
-            notifications.filter { it.businessId == null || it.businessId in ownedIds }
+            notifications.filter { it.businessId != null && it.businessId in ownedIds }
                 .map { it.toDomain() }
         }
     }
@@ -168,9 +168,7 @@ class BizChefsRepository(
                 (it.businessId != null && it.businessId in ownedIds) ||
                     (it.businessId == null && (
                         it.actorId == session.ownerId ||
-                            it.actorId in ownedAgentIds ||
-                            it.actorId == "unknown" ||
-                            it.actorId == "system_migration_1_2"
+                            it.actorId in ownedAgentIds
                         ))
             }.map { it.toDomain() }
         }
@@ -183,7 +181,7 @@ class BizChefsRepository(
     ) { session, ownedIds, rules ->
         if (!session.isUnlocked) emptyList()
         else {
-            rules.filter { it.businessId == null || it.businessId in ownedIds }
+            rules.filter { it.businessId != null && it.businessId in ownedIds }
                 .map { it.toDomain() }
         }
     }
@@ -195,7 +193,7 @@ class BizChefsRepository(
     ) { session, ownedIds, logs ->
         if (!session.isUnlocked) emptyList()
         else {
-            logs.filter { it.businessId == null || it.businessId in ownedIds }
+            logs.filter { it.businessId != null && it.businessId in ownedIds }
                 .map { it.toDomain() }
         }
     }
@@ -212,8 +210,8 @@ class BizChefsRepository(
     val legacyQuarantineFlow: Flow<List<LegacyQuarantineRecord>> = flowOf(emptyList())
 
     val communicationsFlow: Flow<List<CommunicationIntegration>> = sessionFlow.flatMapLatest { session ->
-        if (!session.isUnlocked) flowOf(emptyList())
-        else db.channelConfigDao().observeConfigs().map { configs -> commsRegistry.evaluateAll(configs) }
+        // Room v3 channel configs have no owner attribution. Fail closed until v4 adds ownerId.
+        flowOf(emptyList())
     }
 
     fun observeMembersForBusiness(businessId: String): Flow<List<BusinessMember>> = combine(
@@ -900,6 +898,19 @@ class BizChefsRepository(
 
         val existingByAction = db.approvalRequestDao().getByActionId(actionId)
         if (existingByAction != null) {
+            // actionId is globally unique in the v3 schema. Never return an existing
+            // approval until its owning agent and exact target scope are verified.
+            // Otherwise a caller from another owner could retrieve another owner's
+            // approval payload/summary by reusing a known action identifier.
+            val existingAgent = db.aiAgentDao().getById(existingByAction.agentId)
+            if (existingAgent == null || existingAgent.ownerId != session.ownerId) {
+                throw SecurityException("Approval action identifier is already assigned.")
+            }
+            if (existingByAction.agentId != authorizedAgent.id ||
+                existingByAction.businessId != businessId
+            ) {
+                throw SecurityException("Approval action identifier does not match this request.")
+            }
             return existingByAction.toDomain()
         }
 
@@ -1561,16 +1572,30 @@ class BizChefsRepository(
                 val dbRule = db.automationDao().getRuleById(rule.id)?.toDomain()
                     ?: return@withAutomationIdempotencyLock Result.failure(IllegalArgumentException("Automation rule not found."))
 
-                if (dbRule.businessId != null) {
-                    AuthorizationGuard.requireBusinessOwnedAndActive(
-                        session = session,
-                        business = db.businessDao().getById(dbRule.businessId)
+                // Room v3 cannot prove ownership of owner-level (null-business)
+                // automation rules. Keep them non-executable until v4 persists ownerId.
+                val targetBusinessId = dbRule.businessId
+                    ?: return@withAutomationIdempotencyLock Result.failure(
+                        SecurityException("Owner attribution is unavailable for this automation rule.")
                     )
-                }
+                AuthorizationGuard.requireBusinessOwnedAndActive(
+                    session = session,
+                    business = db.businessDao().getById(targetBusinessId)
+                )
 
-                // Idempotency guard against duplicate trigger dispatch
+                // Idempotency keys are global in v3. A duplicate can be reused only
+                // after proving that its original log belongs to this owner. Preserve
+                // the established same-owner cross-rule idempotency behavior.
                 val duplicate = db.automationDao().findLogByIdempotencyKey(idempotencyKey)
                 if (duplicate != null) {
+                    val duplicateBusinessId = duplicate.businessId
+                        ?: return@withAutomationIdempotencyLock Result.failure(
+                            SecurityException("Automation log has no verifiable owner scope.")
+                        )
+                    AuthorizationGuard.requireBusinessOwnedAndActive(
+                        session = session,
+                        business = db.businessDao().getById(duplicateBusinessId)
+                    )
                     return@withAutomationIdempotencyLock Result.success(duplicate.toDomain())
                 }
 
@@ -1752,33 +1777,13 @@ class BizChefsRepository(
     }
 
     suspend fun saveChannelConfig(channel: CommunicationChannel, account: String, connected: Boolean): Result<Unit> {
-        return try {
-            val session = requireUnlockedSession()
-            val cleanAccount = account.trim().take(120)
-            db.withTransaction {
-                db.channelConfigDao().upsert(
-                    ChannelConfigEntity(
-                        channelName = channel.name,
-                        configuredAccount = cleanAccount,
-                        connected = connected,
-                        updatedAt = System.currentTimeMillis()
-                    )
-                )
-                insertAuditInternal(
-                    actorId = session.ownerId,
-                    actorRole = UserRole.OWNER,
-                    businessId = null,
-                    action = "COMMS_CHANNEL_UPDATED",
-                    outcome = "SUCCESS",
-                    details = "${channel.titleEn} configuration updated (ready=$connected)"
-                )
-            }
-            Result.success(Unit)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+        // Room v3 channel_configs has no ownerId and uses channelName as a global
+        // primary key. A write here could replace another owner's configuration.
+        // Keep writes disabled until the owner-scoped v4 schema is installed.
+        requireUnlockedSession()
+        return Result.failure(
+            SecurityException("Channel configuration is temporarily unavailable until owner-scoped storage is installed.")
+        )
     }
 
     suspend fun recordNativeHandoffLaunched(channel: CommunicationChannel) {
