@@ -123,6 +123,7 @@ data class AiAgentEntity(
         )
     ],
     indices = [
+        Index(value = ["ownerId"]),
         Index(value = ["businessId", "status"]),
         Index(value = ["assignedAgentId"])
     ]
@@ -136,7 +137,8 @@ data class BusinessTaskEntity(
     val status: String,
     val priority: String,
     val dueAt: Long,
-    val createdAt: Long
+    val createdAt: Long,
+    val ownerId: String? = null
 )
 
 @Entity(
@@ -220,6 +222,7 @@ data class FinancialRecordEntity(
         )
     ],
     indices = [
+        Index(value = ["ownerId"]),
         Index(value = ["businessId", "isRead", "createdAt"])
     ]
 )
@@ -230,7 +233,8 @@ data class NotificationEntity(
     val body: String,
     val severity: String,
     val isRead: Boolean,
-    val createdAt: Long
+    val createdAt: Long,
+    val ownerId: String? = null
 )
 
 @Entity(
@@ -245,6 +249,7 @@ data class NotificationEntity(
         )
     ],
     indices = [
+        Index(value = ["ownerId"]),
         Index(value = ["businessId", "timestamp"]),
         Index(value = ["actorId", "timestamp"])
     ]
@@ -257,7 +262,8 @@ data class AuditEventEntity(
     val action: String,
     val outcome: String,
     val details: String,
-    val timestamp: Long
+    val timestamp: Long,
+    val ownerId: String? = null
 )
 
 @Entity(
@@ -272,6 +278,7 @@ data class AuditEventEntity(
         )
     ],
     indices = [
+        Index(value = ["ownerId"]),
         Index(value = ["businessId", "enabled"])
     ]
 )
@@ -286,7 +293,8 @@ data class AutomationRuleEntity(
     val enabled: Boolean,
     val maxRetries: Int,
     val lastRunAt: Long?,
-    val createdAt: Long
+    val createdAt: Long,
+    val ownerId: String? = null
 )
 
 @Entity(
@@ -308,6 +316,7 @@ data class AutomationRuleEntity(
         )
     ],
     indices = [
+        Index(value = ["ownerId"]),
         Index(value = ["ruleId", "timestamp"]),
         Index(value = ["businessId"]),
         Index(value = ["idempotencyKey"])
@@ -323,7 +332,8 @@ data class AutomationLogEntity(
     val attemptCount: Int,
     val succeeded: Boolean,
     val message: String,
-    val timestamp: Long
+    val timestamp: Long,
+    val ownerId: String? = null
 )
 
 @Entity(tableName = "channel_configs")
@@ -353,6 +363,7 @@ data class ChannelConfigEntity(
         )
     ],
     indices = [
+        Index(value = ["ownerId"]),
         Index(value = ["conversationKey", "createdAt"]),
         Index(value = ["agentId"]),
         Index(value = ["businessId"])
@@ -373,12 +384,14 @@ data class AssistantMessageEntity(
     val payloadHash: String?,
     val approvalId: String?,
     val actionResolved: Boolean,
-    val createdAt: Long
+    val createdAt: Long,
+    val ownerId: String? = null
 )
 
 @Entity(
     tableName = "legacy_quarantine",
     indices = [
+        Index(value = ["ownerId"]),
         Index(value = ["sourceTable", "sourceRowId"]),
         Index(value = ["resolution"])
     ]
@@ -392,7 +405,8 @@ data class LegacyQuarantineEntity(
     val resolution: String,
     val reason: String,
     val rawRowPayload: String,
-    val quarantinedAt: Long
+    val quarantinedAt: Long,
+    val ownerId: String? = null
 )
 
 // Mappers
