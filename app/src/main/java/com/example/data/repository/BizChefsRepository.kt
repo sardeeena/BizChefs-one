@@ -1942,9 +1942,10 @@ class BizChefsRepository(
     ) {
         // Pre-owner unlock failures cannot be attributed to an owner workspace; retain no
         // unowned audit row rather than making it visible to whichever owner unlocks later.
+        val activeOwnerId = vault.sessionFlow.first().takeIf { it.isUnlocked }?.ownerId ?: return
         val ownerId = when (actorRole) {
-            UserRole.OWNER -> actorId.takeIf { it.isNotBlank() }
-            UserRole.OPERATOR -> db.aiAgentDao().getByIdForOwner(actorId, session.ownerId)?.ownerId
+            UserRole.OWNER -> actorId.takeIf { it == activeOwnerId }
+            UserRole.OPERATOR -> activeOwnerId.takeIf { db.aiAgentDao().getByIdForOwner(actorId, it) != null }
             else -> null
         } ?: return
         db.auditEventDao().insert(
