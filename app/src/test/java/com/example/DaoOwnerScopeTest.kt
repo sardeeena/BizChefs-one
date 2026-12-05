@@ -68,9 +68,9 @@ class DaoOwnerScopeTest {
             assertEquals(0, db.automationDao().updateLastRun("rule_a", 200, "owner_b"))
             assertEquals(1, db.automationDao().updateLastRun("rule_a", 201, "owner_a"))
             assertEquals(0, db.automationDao().deleteRule("rule_a", "owner_b"))
-            assertNotNull(db.automationDao().getRuleById("rule_a"))
+            assertNotNull(db.automationDao().getRuleByIdForOwner("rule_a", "owner_a"))
             assertEquals(1, db.automationDao().deleteRule("rule_a", "owner_a"))
-            assertNull(db.automationDao().getRuleById("rule_a"))
+            assertNull(db.automationDao().getRuleByIdForOwner("rule_a", "owner_a"))
 
             db.businessMemberDao().upsert(BusinessMemberEntity("member_a", "business_a", "Member A", "", "OPERATOR", false, 1))
             assertEquals(0, db.businessMemberDao().deleteById("member_a", "business_a", "owner_b"))
