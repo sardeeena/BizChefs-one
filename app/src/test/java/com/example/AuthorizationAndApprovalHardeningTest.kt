@@ -293,7 +293,7 @@ class AuthorizationAndApprovalHardeningTest {
     }
 
     @Test
-    fun `unattributed channel configuration writes fail closed`() = runTest {
+    fun `channel configuration writes and reads are scoped to the active owner`() = runTest {
         repository.initializeOwner("Owner A", "", "4821").getOrThrow()
 
         val result = repository.saveChannelConfig(
@@ -302,9 +302,13 @@ class AuthorizationAndApprovalHardeningTest {
             connected = true
         )
 
-        assertTrue(result.isFailure)
-        assertTrue(result.exceptionOrNull() is SecurityException)
-        assertTrue(db.channelConfigDao().observeConfigs().first().isEmpty())
+        assertTrue(result.isSuccess)
+        val ownerId = repository.sessionFlow.first().ownerId
+        val configs = db.channelConfigDao().observeConfigsForOwner(ownerId).first()
+        assertEquals(1, configs.size)
+        assertEquals(ownerId, configs.single().ownerId)
+        assertEquals(CommunicationChannel.entries.first().name, configs.single().channelName)
+        assertTrue(configs.single().connected)
     }
 
     @Test
