@@ -296,6 +296,9 @@ interface AssistantMessageDao {
 
     @Query("DELETE FROM assistant_messages WHERE conversationKey = :conversationKey AND ownerId = :ownerId")
     suspend fun clearConversationForOwner(conversationKey: String, ownerId: String)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM assistant_messages WHERE conversationKey = :conversationKey AND (ownerId IS NULL OR ownerId != :ownerId))")
+    suspend fun hasConversationOutsideOwner(conversationKey: String, ownerId: String): Boolean
 }
 
 @Dao
