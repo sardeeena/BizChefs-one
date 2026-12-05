@@ -123,6 +123,7 @@ data class AiAgentEntity(
         )
     ],
     indices = [
+        Index(value = ["ownerId"]),
         Index(value = ["businessId", "status"]),
         Index(value = ["assignedAgentId"])
     ]
@@ -136,7 +137,8 @@ data class BusinessTaskEntity(
     val status: String,
     val priority: String,
     val dueAt: Long,
-    val createdAt: Long
+    val createdAt: Long,
+    val ownerId: String? = null
 )
 
 @Entity(
@@ -220,6 +222,7 @@ data class FinancialRecordEntity(
         )
     ],
     indices = [
+        Index(value = ["ownerId"]),
         Index(value = ["businessId", "isRead", "createdAt"])
     ]
 )
@@ -230,7 +233,8 @@ data class NotificationEntity(
     val body: String,
     val severity: String,
     val isRead: Boolean,
-    val createdAt: Long
+    val createdAt: Long,
+    val ownerId: String? = null
 )
 
 @Entity(
@@ -245,6 +249,7 @@ data class NotificationEntity(
         )
     ],
     indices = [
+        Index(value = ["ownerId"]),
         Index(value = ["businessId", "timestamp"]),
         Index(value = ["actorId", "timestamp"])
     ]
@@ -257,7 +262,8 @@ data class AuditEventEntity(
     val action: String,
     val outcome: String,
     val details: String,
-    val timestamp: Long
+    val timestamp: Long,
+    val ownerId: String? = null
 )
 
 @Entity(
@@ -272,6 +278,7 @@ data class AuditEventEntity(
         )
     ],
     indices = [
+        Index(value = ["ownerId"]),
         Index(value = ["businessId", "enabled"])
     ]
 )
@@ -286,7 +293,8 @@ data class AutomationRuleEntity(
     val enabled: Boolean,
     val maxRetries: Int,
     val lastRunAt: Long?,
-    val createdAt: Long
+    val createdAt: Long,
+    val ownerId: String? = null
 )
 
 @Entity(
@@ -308,9 +316,10 @@ data class AutomationRuleEntity(
         )
     ],
     indices = [
+        Index(value = ["ownerId"]),
         Index(value = ["ruleId", "timestamp"]),
         Index(value = ["businessId"]),
-        Index(value = ["idempotencyKey"])
+        Index(value = ["ownerId", "idempotencyKey"])
     ]
 )
 data class AutomationLogEntity(
@@ -323,12 +332,21 @@ data class AutomationLogEntity(
     val attemptCount: Int,
     val succeeded: Boolean,
     val message: String,
-    val timestamp: Long
+    val timestamp: Long,
+    val ownerId: String? = null
 )
 
-@Entity(tableName = "channel_configs")
+@Entity(
+    tableName = "channel_configs",
+    indices = [
+        Index(value = ["ownerId"]),
+        Index(value = ["ownerId", "channelName"], unique = true)
+    ]
+)
 data class ChannelConfigEntity(
-    @PrimaryKey val channelName: String,
+    @PrimaryKey val id: String,
+    val ownerId: String?,
+    val channelName: String,
     val configuredAccount: String,
     val connected: Boolean,
     val updatedAt: Long
@@ -353,6 +371,7 @@ data class ChannelConfigEntity(
         )
     ],
     indices = [
+        Index(value = ["ownerId"]),
         Index(value = ["conversationKey", "createdAt"]),
         Index(value = ["agentId"]),
         Index(value = ["businessId"])
@@ -373,12 +392,14 @@ data class AssistantMessageEntity(
     val payloadHash: String?,
     val approvalId: String?,
     val actionResolved: Boolean,
-    val createdAt: Long
+    val createdAt: Long,
+    val ownerId: String? = null
 )
 
 @Entity(
     tableName = "legacy_quarantine",
     indices = [
+        Index(value = ["ownerId"]),
         Index(value = ["sourceTable", "sourceRowId"]),
         Index(value = ["resolution"])
     ]
@@ -392,7 +413,8 @@ data class LegacyQuarantineEntity(
     val resolution: String,
     val reason: String,
     val rawRowPayload: String,
-    val quarantinedAt: Long
+    val quarantinedAt: Long,
+    val ownerId: String? = null
 )
 
 // Mappers
@@ -462,7 +484,7 @@ fun BusinessTaskEntity.toDomain() = BusinessTask(
     dueAt = dueAt,
     createdAt = createdAt
 )
-fun BusinessTask.toEntity() = BusinessTaskEntity(id, businessId, assignedAgentId, title, notes, status.name, priority.name, dueAt, createdAt)
+fun BusinessTask.toEntity(ownerId: String?) = BusinessTaskEntity(id, businessId, assignedAgentId, title, notes, status.name, priority.name, dueAt, createdAt, ownerId)
 
 fun ApprovalRequestEntity.toDomain() = ApprovalRequest(
     id = id,
@@ -524,7 +546,7 @@ fun NotificationEntity.toDomain() = NotificationItem(
     isRead = isRead,
     createdAt = createdAt
 )
-fun NotificationItem.toEntity() = NotificationEntity(id, businessId, title, body, severity.name, isRead, createdAt)
+fun NotificationItem.toEntity(ownerId: String?) = NotificationEntity(id, businessId, title, body, severity.name, isRead, createdAt, ownerId)
 
 fun AuditEventEntity.toDomain() = AuditEvent(
     id = id,
@@ -536,7 +558,7 @@ fun AuditEventEntity.toDomain() = AuditEvent(
     details = details,
     timestamp = timestamp
 )
-fun AuditEvent.toEntity() = AuditEventEntity(id, actorId, actorRole.name, businessId, action, outcome, details, timestamp)
+fun AuditEvent.toEntity(ownerId: String?) = AuditEventEntity(id, actorId, actorRole.name, businessId, action, outcome, details, timestamp, ownerId)
 
 fun AutomationRuleEntity.toDomain() = AutomationRule(
     id = id,
@@ -551,7 +573,7 @@ fun AutomationRuleEntity.toDomain() = AutomationRule(
     lastRunAt = lastRunAt,
     createdAt = createdAt
 )
-fun AutomationRule.toEntity() = AutomationRuleEntity(
+fun AutomationRule.toEntity(ownerId: String?) = AutomationRuleEntity(
     id = id,
     businessId = businessId,
     name = name,
@@ -562,7 +584,8 @@ fun AutomationRule.toEntity() = AutomationRuleEntity(
     enabled = enabled,
     maxRetries = maxRetries,
     lastRunAt = lastRunAt,
-    createdAt = createdAt
+    createdAt = createdAt,
+    ownerId = ownerId
 )
 
 fun AutomationLogEntity.toDomain() = AutomationLog(
@@ -578,7 +601,7 @@ fun AutomationLogEntity.toDomain() = AutomationLog(
     message = message,
     timestamp = timestamp
 )
-fun AutomationLog.toEntity() = AutomationLogEntity(
+fun AutomationLog.toEntity(ownerId: String?) = AutomationLogEntity(
     id = id,
     ruleId = ruleId,
     ruleName = ruleName,
@@ -588,7 +611,8 @@ fun AutomationLog.toEntity() = AutomationLogEntity(
     attemptCount = attemptCount,
     succeeded = succeeded,
     message = message,
-    timestamp = timestamp
+    timestamp = timestamp,
+    ownerId = ownerId
 )
 
 fun AssistantMessageEntity.toDomain() = AssistantMessage(
@@ -608,7 +632,7 @@ fun AssistantMessageEntity.toDomain() = AssistantMessage(
     actionResolved = actionResolved,
     createdAt = createdAt
 )
-fun AssistantMessage.toEntity() = AssistantMessageEntity(
+fun AssistantMessage.toEntity(ownerId: String?) = AssistantMessageEntity(
     id = id,
     conversationKey = conversationKey,
     sender = sender.name,
@@ -623,5 +647,6 @@ fun AssistantMessage.toEntity() = AssistantMessageEntity(
     payloadHash = payloadHash,
     approvalId = approvalId,
     actionResolved = actionResolved,
-    createdAt = createdAt
+    createdAt = createdAt,
+    ownerId = ownerId
 )

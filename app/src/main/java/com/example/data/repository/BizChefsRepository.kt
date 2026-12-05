@@ -8,7 +8,6 @@ import com.example.security.AuthorizationGuard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -73,15 +72,6 @@ class BizChefsRepository(
 
     val sessionFlow: Flow<OwnerSession> = vault.sessionFlow
 
-    private val allOwnedBusinessIdsFlow: Flow<Set<String>> = sessionFlow.flatMapLatest { session ->
-        if (!session.isUnlocked || session.ownerId.isBlank()) {
-            flowOf(emptySet())
-        } else {
-            db.businessDao().observeAllBusinessIdsForOwner(session.ownerId)
-                .map { it.toSet() }
-        }
-    }
-
     val businessesFlow: Flow<List<Business>> = sessionFlow.flatMapLatest { session ->
         if (!session.isUnlocked || session.ownerId.isBlank()) {
             flowOf(emptyList())
@@ -100,146 +90,94 @@ class BizChefsRepository(
         }
     }
 
-    val tasksFlow: Flow<List<BusinessTask>> = combine(
-        sessionFlow,
-        allOwnedBusinessIdsFlow,
-        agentsFlow,
-        db.businessTaskDao().observeAllTasks()
-    ) { session, ownedIds, ownedAgents, tasks ->
-        if (!session.isUnlocked) emptyList()
-        else {
-            val ownedAgentIds = ownedAgents.mapTo(HashSet()) { it.id }
-            tasks.filter {
-                (it.businessId != null && it.businessId in ownedIds) ||
-                    (it.businessId == null && it.assignedAgentId != null && it.assignedAgentId in ownedAgentIds)
-            }.map { it.toDomain() }
-        }
+    val tasksFlow: Flow<List<BusinessTask>> = sessionFlow.flatMapLatest { session ->
+        if (!session.isUnlocked || session.ownerId.isBlank()) flowOf(emptyList())
+        else db.businessTaskDao().observeTasksForOwner(session.ownerId).map { rows -> rows.map { it.toDomain() } }
     }
 
-    val approvalsFlow: Flow<List<ApprovalRequest>> = combine(
-        sessionFlow,
-        allOwnedBusinessIdsFlow,
-        agentsFlow,
-        db.approvalRequestDao().observeAllApprovals()
-    ) { session, ownedIds, ownedAgents, approvals ->
-        if (!session.isUnlocked) emptyList()
-        else {
-            val ownedAgentIds = ownedAgents.mapTo(HashSet()) { it.id }
-            approvals.filter {
-                it.agentId in ownedAgentIds && (it.businessId == null || it.businessId in ownedIds)
-            }.map { it.toDomain() }
-        }
+    val approvalsFlow: Flow<List<ApprovalRequest>> = sessionFlow.flatMapLatest { session ->
+        if (!session.isUnlocked || session.ownerId.isBlank()) flowOf(emptyList())
+        else db.approvalRequestDao().observeForOwner(session.ownerId)
+            .map { rows -> rows.map { it.toDomain() } }
     }
 
-    val financialRecordsFlow: Flow<List<FinancialRecord>> = combine(
-        sessionFlow,
-        allOwnedBusinessIdsFlow,
-        db.financialRecordDao().observeAllRecords()
-    ) { session, ownedIds, records ->
-        if (!session.isUnlocked) emptyList()
-        else {
-            records.filter { it.businessId in ownedIds }
-                .map { it.toDomain() }
-        }
+    val financialRecordsFlow: Flow<List<FinancialRecord>> = sessionFlow.flatMapLatest { session ->
+        if (!session.isUnlocked || session.ownerId.isBlank()) flowOf(emptyList())
+        else db.financialRecordDao().observeForOwner(session.ownerId)
+            .map { rows -> rows.map { it.toDomain() } }
     }
 
-    val notificationsFlow: Flow<List<NotificationItem>> = combine(
-        sessionFlow,
-        allOwnedBusinessIdsFlow,
-        db.notificationDao().observeAllNotifications()
-    ) { session, ownedIds, notifications ->
-        if (!session.isUnlocked) emptyList()
-        else {
-            notifications.filter { it.businessId != null && it.businessId in ownedIds }
-                .map { it.toDomain() }
-        }
+    val notificationsFlow: Flow<List<NotificationItem>> = sessionFlow.flatMapLatest { session ->
+        if (!session.isUnlocked || session.ownerId.isBlank()) flowOf(emptyList())
+        else db.notificationDao().observeForOwner(session.ownerId).map { rows -> rows.map { it.toDomain() } }
     }
 
-    val auditEventsFlow: Flow<List<AuditEvent>> = combine(
-        sessionFlow,
-        allOwnedBusinessIdsFlow,
-        agentsFlow,
-        db.auditEventDao().observeRecentEvents()
-    ) { session, ownedIds, ownedAgents, events ->
-        if (!session.isUnlocked) emptyList()
-        else {
-            val ownedAgentIds = ownedAgents.mapTo(HashSet()) { it.id }
-            events.filter {
-                (it.businessId != null && it.businessId in ownedIds) ||
-                    (it.businessId == null && (
-                        it.actorId == session.ownerId ||
-                            it.actorId in ownedAgentIds
-                        ))
-            }.map { it.toDomain() }
-        }
+    val auditEventsFlow: Flow<List<AuditEvent>> = sessionFlow.flatMapLatest { session ->
+        if (!session.isUnlocked || session.ownerId.isBlank()) flowOf(emptyList())
+        else db.auditEventDao().observeRecentEventsForOwner(session.ownerId).map { rows -> rows.map { it.toDomain() } }
     }
 
-    val automationRulesFlow: Flow<List<AutomationRule>> = combine(
-        sessionFlow,
-        allOwnedBusinessIdsFlow,
-        db.automationDao().observeRules()
-    ) { session, ownedIds, rules ->
-        if (!session.isUnlocked) emptyList()
-        else {
-            rules.filter { it.businessId != null && it.businessId in ownedIds }
-                .map { it.toDomain() }
-        }
+    val automationRulesFlow: Flow<List<AutomationRule>> = sessionFlow.flatMapLatest { session ->
+        if (!session.isUnlocked || session.ownerId.isBlank()) flowOf(emptyList())
+        else db.automationDao().observeRulesForOwner(session.ownerId).map { rows -> rows.map { it.toDomain() } }
     }
 
-    val automationLogsFlow: Flow<List<AutomationLog>> = combine(
-        sessionFlow,
-        allOwnedBusinessIdsFlow,
-        db.automationDao().observeLogs()
-    ) { session, ownedIds, logs ->
-        if (!session.isUnlocked) emptyList()
-        else {
-            logs.filter { it.businessId != null && it.businessId in ownedIds }
-                .map { it.toDomain() }
-        }
+    val automationLogsFlow: Flow<List<AutomationLog>> = sessionFlow.flatMapLatest { session ->
+        if (!session.isUnlocked || session.ownerId.isBlank()) flowOf(emptyList())
+        else db.automationDao().observeLogsForOwner(session.ownerId).map { rows -> rows.map { it.toDomain() } }
     }
 
     /**
-     * Quarantine rows have no authoritative owner attribution in Room v3.
-     *
-     * Historical migrations can retain rows originating from more than one owner
-     * workspace, so exposing observeAll() to whichever owner unlocks the vault
-     * would cross the ownership boundary. Keep the data intact but do not expose
-     * any quarantine records until a reviewed schema migration adds trustworthy
-     * owner attribution (ambiguous rows must remain unassigned).
+     * Only quarantine rows with explicit, verified owner attribution are exposed.
+     * Ambiguous legacy snapshots retain ownerId = NULL and remain hidden.
      */
-    val legacyQuarantineFlow: Flow<List<LegacyQuarantineRecord>> = flowOf(emptyList())
+    val legacyQuarantineFlow: Flow<List<LegacyQuarantineRecord>> = sessionFlow.flatMapLatest { session ->
+        if (!session.isUnlocked || session.ownerId.isBlank()) flowOf(emptyList())
+        else db.legacyQuarantineDao().observeForOwner(session.ownerId).map { rows -> rows.map { it.toDomain() } }
+    }
 
     val communicationsFlow: Flow<List<CommunicationIntegration>> = sessionFlow.flatMapLatest { session ->
-        // Room v3 channel configs have no owner attribution. Fail closed until v4 adds ownerId.
-        flowOf(emptyList())
-    }
-
-    fun observeMembersForBusiness(businessId: String): Flow<List<BusinessMember>> = combine(
-        sessionFlow,
-        allOwnedBusinessIdsFlow,
-        db.businessMemberDao().observeMembersForBusiness(businessId)
-    ) { session, ownedIds, members ->
-        val ownsTarget = session.isUnlocked && businessId in ownedIds
-        if (!ownsTarget) emptyList() else members.map { it.toDomain() }
-    }
-
-    fun observeConversation(conversationKey: String): Flow<List<AssistantMessage>> = combine(
-        sessionFlow,
-        allOwnedBusinessIdsFlow,
-        agentsFlow,
-        db.assistantMessageDao().observeConversation(conversationKey)
-    ) { session, ownedIds, ownedAgents, messages ->
-        if (!session.isUnlocked) emptyList()
-        else {
-            val ownedAgentsById = ownedAgents.associateBy { it.id }
-            messages.filter { message ->
-                val agent = message.agentId?.let(ownedAgentsById::get)
-                (message.businessId == null || message.businessId in ownedIds) &&
-                    agent != null &&
-                    (agent.businessId == null || agent.businessId == message.businessId)
-            }.map { it.toDomain() }
+        if (!session.isUnlocked || session.ownerId.isBlank()) {
+            flowOf(emptyList())
+        } else {
+            db.channelConfigDao().observeConfigsForOwner(session.ownerId).map { configs ->
+                configs.mapNotNull { config ->
+                    val channel = CommunicationChannel.entries.firstOrNull { it.name == config.channelName }
+                        ?: return@mapNotNull null
+                    CommunicationIntegration(
+                        channel = channel,
+                        status = if (config.connected) IntegrationStatus.CONNECTED else IntegrationStatus.NOT_CONNECTED,
+                        configuredAccount = config.configuredAccount,
+                        nativeAppInstalled = false,
+                        notes = "Local configuration only; external delivery is not connected by this setting.",
+                        supportsNativeHandoff = channel.packageName != null
+                    )
+                }
+            }
         }
     }
+
+    fun observeMembersForBusiness(businessId: String): Flow<List<BusinessMember>> =
+        sessionFlow.flatMapLatest { session ->
+            if (!session.isUnlocked || session.ownerId.isBlank()) flowOf(emptyList())
+            else db.businessMemberDao().observeMembersForOwner(businessId, session.ownerId)
+                .map { rows -> rows.map { it.toDomain() } }
+        }
+
+    fun observeConversation(conversationKey: String): Flow<List<AssistantMessage>> =
+        sessionFlow.flatMapLatest { session ->
+            if (!session.isUnlocked || session.ownerId.isBlank()) flowOf(emptyList())
+            else db.assistantMessageDao()
+                .observeConversationForOwner(conversationKey, session.ownerId)
+                .map { messages ->
+                    messages.filter { message ->
+                        val agent = message.agentId?.let { db.aiAgentDao().getByIdForOwner(it, session.ownerId) }
+                        agent != null &&
+                            (message.businessId == null || db.businessDao().getByIdForOwner(message.businessId, session.ownerId) != null) &&
+                            (agent.businessId == null || agent.businessId == message.businessId)
+                    }.map { it.toDomain() }
+                }
+        }
 
     suspend fun initializeOwner(name: String, email: String, pin: String): Result<OwnerSession> {
         val cleanName = name.trim()
@@ -424,7 +362,7 @@ class BizChefsRepository(
         if (businessId != null) {
             AuthorizationGuard.requireBusinessOwnedAndActive(
                 session = session,
-                business = db.businessDao().getById(businessId)
+                business = db.businessDao().getByIdForOwner(businessId, session.ownerId)
             )
         }
         uiPreferences.setSelectedBusinessId(businessId)
@@ -508,7 +446,7 @@ class BizChefsRepository(
             val session = requireUnlockedSession()
             val biz = AuthorizationGuard.requireBusinessOwnedAndActive(
                 session = session,
-                business = db.businessDao().getById(businessId)
+                business = db.businessDao().getByIdForOwner(businessId, session.ownerId)
             )
             db.withTransaction {
                 db.businessDao().deactivate(biz.id, session.ownerId)
@@ -537,11 +475,11 @@ class BizChefsRepository(
             val session = requireUnlockedSession()
             val biz = AuthorizationGuard.requireBusinessOwnedAndActive(
                 session = session,
-                business = db.businessDao().getById(businessId),
+                business = db.businessDao().getByIdForOwner(businessId, session.ownerId),
                 allowInactive = true
             )
-            val finCount = db.financialRecordDao().countForBusiness(businessId)
-            val auditCount = db.auditEventDao().countForBusiness(businessId)
+            val finCount = db.financialRecordDao().countForBusinessForOwner(businessId, session.ownerId)
+            val auditCount = db.auditEventDao().countForBusinessForOwner(businessId, session.ownerId)
             if (finCount > 0 || auditCount > 0) {
                 logAudit(
                     actorId = session.ownerId,
@@ -575,7 +513,7 @@ class BizChefsRepository(
             val session = requireUnlockedSession()
             val business = AuthorizationGuard.requireBusinessOwnedAndActive(
                 session = session,
-                business = db.businessDao().getById(businessId)
+                business = db.businessDao().getByIdForOwner(businessId, session.ownerId)
             )
             val cleanName = fullName.trim()
             require(cleanName.length in 2..80) { "Member name must be 2–80 characters." }
@@ -625,7 +563,7 @@ class BizChefsRepository(
             val scopedPermissions = if (businessId != null) {
                 AuthorizationGuard.requireBusinessOwnedAndActive(
                     session = session,
-                    business = db.businessDao().getById(businessId)
+                    business = db.businessDao().getByIdForOwner(businessId, session.ownerId)
                 )
                 permissions - AgentPermission.CROSS_BUSINESS_READ
             } else {
@@ -667,7 +605,7 @@ class BizChefsRepository(
     suspend fun toggleAgentStatus(agentId: String): Result<Unit> {
         return try {
             val session = requireUnlockedSession()
-            val agent = db.aiAgentDao().getById(agentId)
+            val agent = db.aiAgentDao().getByIdForOwner(agentId, session.ownerId)
                 ?: return Result.failure(IllegalArgumentException("Agent not found."))
             if (agent.ownerId != session.ownerId) {
                 logAudit(
@@ -717,12 +655,12 @@ class BizChefsRepository(
             if (businessId != null) {
                 AuthorizationGuard.requireBusinessOwnedAndActive(
                     session = session,
-                    business = db.businessDao().getById(businessId)
+                    business = db.businessDao().getByIdForOwner(businessId, session.ownerId)
                 )
             }
 
             if (assignedAgentId != null) {
-                val agentEntity = db.aiAgentDao().getById(assignedAgentId)
+                val agentEntity = db.aiAgentDao().getByIdForOwner(assignedAgentId, session.ownerId)
                 AuthorizationGuard.requireAgentAuthorized(
                     session = session,
                     agent = agentEntity,
@@ -743,7 +681,7 @@ class BizChefsRepository(
                 createdAt = System.currentTimeMillis()
             )
             db.withTransaction {
-                db.businessTaskDao().upsert(task.toEntity())
+                db.businessTaskDao().upsert(task.toEntity(session.ownerId))
                 insertAuditInternal(
                     actorId = session.ownerId,
                     actorRole = UserRole.OWNER,
@@ -776,17 +714,17 @@ class BizChefsRepository(
     suspend fun updateTaskStatus(taskId: String, status: TaskStatus): Result<Unit> {
         return try {
             val session = requireUnlockedSession()
-            val task = db.businessTaskDao().getById(taskId)
+            val task = db.businessTaskDao().getByIdForOwner(taskId, session.ownerId)
                 ?: return Result.failure(IllegalArgumentException("Task not found."))
             if (task.businessId != null) {
                 AuthorizationGuard.requireBusinessOwnedAndActive(
                     session = session,
-                    business = db.businessDao().getById(task.businessId),
+                    business = db.businessDao().getByIdForOwner(task.businessId, session.ownerId),
                     allowInactive = true
                 )
             }
             if (task.assignedAgentId != null) {
-                val assignedAgent = db.aiAgentDao().getById(task.assignedAgentId)
+                val assignedAgent = db.aiAgentDao().getByIdForOwner(task.assignedAgentId, session.ownerId)
                     ?: return Result.failure(IllegalStateException("Assigned agent no longer exists."))
                 if (assignedAgent.ownerId != session.ownerId) {
                     return Result.failure(SecurityException("Cross-tenant task modification denied."))
@@ -826,7 +764,7 @@ class BizChefsRepository(
             val session = requireUnlockedSession()
             val biz = AuthorizationGuard.requireBusinessOwnedAndActive(
                 session = session,
-                business = db.businessDao().getById(businessId)
+                business = db.businessDao().getByIdForOwner(businessId, session.ownerId)
             )
             val cleanTitle = title.trim()
             require(cleanTitle.length in 2..120) { "Entry description must be 2–120 characters." }
@@ -884,10 +822,10 @@ class BizChefsRepository(
         if (businessId != null) {
             AuthorizationGuard.requireBusinessOwnedAndActive(
                 session = session,
-                business = db.businessDao().getById(businessId)
+                business = db.businessDao().getByIdForOwner(businessId, session.ownerId)
             )
         }
-        val dbAgent = db.aiAgentDao().getById(agent.id)
+        val dbAgent = db.aiAgentDao().getByIdForOwner(agent.id, session.ownerId)
         val requiredPerm = requiredPermissionForActionType(actionType)
         val authorizedAgent = AuthorizationGuard.requireAgentAuthorized(
             session = session,
@@ -896,16 +834,11 @@ class BizChefsRepository(
             requiredPermission = requiredPerm
         )
 
-        val existingByAction = db.approvalRequestDao().getByActionId(actionId)
+        val existingByAction = db.approvalRequestDao().getByActionIdForOwner(actionId, session.ownerId)
+        if (existingByAction == null && db.approvalRequestDao().actionIdExists(actionId)) {
+            throw SecurityException("Approval action identifier is already assigned.")
+        }
         if (existingByAction != null) {
-            // actionId is globally unique in the v3 schema. Never return an existing
-            // approval until its owning agent and exact target scope are verified.
-            // Otherwise a caller from another owner could retrieve another owner's
-            // approval payload/summary by reusing a known action identifier.
-            val existingAgent = db.aiAgentDao().getById(existingByAction.agentId)
-            if (existingAgent == null || existingAgent.ownerId != session.ownerId) {
-                throw SecurityException("Approval action identifier is already assigned.")
-            }
             if (existingByAction.agentId != authorizedAgent.id ||
                 existingByAction.businessId != businessId
             ) {
@@ -941,7 +874,7 @@ class BizChefsRepository(
                     severity = NotificationSeverity.WARNING,
                     isRead = false,
                     createdAt = now
-                ).toEntity()
+                ).toEntity(session.ownerId)
             )
             insertAuditInternal(
                 actorId = authorizedAgent.id,
@@ -966,12 +899,12 @@ class BizChefsRepository(
             val session = requireUnlockedSession()
             loadedOwnerId = session.ownerId
             val outcomeError: Exception? = db.withTransaction {
-                val req = db.approvalRequestDao().getById(approvalId)
+                val req = db.approvalRequestDao().getByIdForOwner(approvalId, session.ownerId)
                     ?: return@withTransaction IllegalArgumentException("Approval request not found.")
                 loadedBusinessId = req.businessId
                 // A nullable businessId represents an owner-level record, not an unowned
                 // approval. Verify its agent before ANY transition (including reject/expire).
-                val requestAgent = db.aiAgentDao().getById(req.agentId)
+                val requestAgent = db.aiAgentDao().getByIdForOwner(req.agentId, session.ownerId)
                 if (requestAgent == null || requestAgent.ownerId != session.ownerId) {
                     return@withTransaction SecurityException("Cross-tenant approval access denied.")
                 }
@@ -979,7 +912,7 @@ class BizChefsRepository(
                     try {
                         AuthorizationGuard.requireBusinessOwnedAndActive(
                             session = session,
-                            business = db.businessDao().getById(req.businessId)
+                            business = db.businessDao().getByIdForOwner(req.businessId, session.ownerId)
                         )
                     } catch (cancelled: CancellationException) {
                         throw cancelled
@@ -999,8 +932,9 @@ class BizChefsRepository(
                     return@withTransaction IllegalStateException("Approval request is already ${req.status}.")
                 }
                 if (req.actionId.startsWith("legacy_act_") || req.payloadHash.startsWith("legacy_unhashed_")) {
-                    db.approvalRequestDao().resolveIfPending(
+                    db.approvalRequestDao().resolveIfPendingForOwner(
                         id = approvalId,
+                        ownerId = session.ownerId,
                         newStatus = ApprovalStatus.EXPIRED.name,
                         resolvedAt = nowEpochMs,
                         resolvedBy = session.ownerId,
@@ -1019,8 +953,9 @@ class BizChefsRepository(
                     )
                 }
                 if (nowEpochMs > req.expiresAt) {
-                    db.approvalRequestDao().resolveIfPending(
+                    db.approvalRequestDao().resolveIfPendingForOwner(
                         id = approvalId,
+                        ownerId = session.ownerId,
                         newStatus = ApprovalStatus.EXPIRED.name,
                         resolvedAt = nowEpochMs,
                         resolvedBy = session.ownerId,
@@ -1052,8 +987,9 @@ class BizChefsRepository(
                 }
 
                 if (!approved) {
-                    val rows = db.approvalRequestDao().resolveIfPending(
+                    val rows = db.approvalRequestDao().resolveIfPendingForOwner(
                         id = approvalId,
+                        ownerId = session.ownerId,
                         newStatus = ApprovalStatus.REJECTED.name,
                         resolvedAt = nowEpochMs,
                         resolvedBy = session.ownerId,
@@ -1074,7 +1010,7 @@ class BizChefsRepository(
                 }
 
                 // Re-verify agent status, business isolation, and permission at execution time
-                val agentEntity = db.aiAgentDao().getById(req.agentId)
+                val agentEntity = db.aiAgentDao().getByIdForOwner(req.agentId, session.ownerId)
                 val requiredPerm = requiredPermissionForActionType(req.actionType)
                 try {
                     AuthorizationGuard.requireAgentAuthorized(
@@ -1112,8 +1048,9 @@ class BizChefsRepository(
                     )
                 }
 
-                val rows = db.approvalRequestDao().resolveIfPending(
+                val rows = db.approvalRequestDao().resolveIfPendingForOwner(
                     id = approvalId,
+                    ownerId = session.ownerId,
                     newStatus = ApprovalStatus.APPROVED.name,
                     resolvedAt = nowEpochMs,
                     resolvedBy = session.ownerId,
@@ -1123,7 +1060,7 @@ class BizChefsRepository(
                     return@withTransaction IllegalStateException("Approval request was already resolved concurrently.")
                 }
 
-                executeApprovedActionInternal(req, nowEpochMs)
+                executeApprovedActionInternal(req, nowEpochMs, session.ownerId)
                 approvalExecutionHookForTesting?.invoke(req)
 
                 insertAuditInternal(
@@ -1160,7 +1097,7 @@ class BizChefsRepository(
         }
     }
 
-    private suspend fun executeApprovedActionInternal(req: ApprovalRequestEntity, now: Long) {
+    private suspend fun executeApprovedActionInternal(req: ApprovalRequestEntity, now: Long, ownerId: String) {
         when (req.actionType) {
             "CREATE_TASK", "AUTOMATION_CREATE_TASK" -> {
                 db.businessTaskDao().upsert(
@@ -1174,7 +1111,7 @@ class BizChefsRepository(
                         priority = TaskPriority.MEDIUM,
                         dueAt = now + 86_400_000L,
                         createdAt = now
-                    ).toEntity()
+                    ).toEntity(ownerId)
                 )
             }
             "AUTOMATION_NOTIFY_OWNER", "AUTOMATION_GENERATE_BRIEFING" -> {
@@ -1187,7 +1124,7 @@ class BizChefsRepository(
                         severity = NotificationSeverity.INFO,
                         isRead = false,
                         createdAt = now
-                    ).toEntity()
+                    ).toEntity(ownerId)
                 )
             }
             else -> throw UnsupportedOperationException("Unsupported approval action: ${req.actionType}")
@@ -1216,7 +1153,7 @@ class BizChefsRepository(
         val convKey = message.conversationKey
         return try {
             val session = requireUnlockedSession()
-            val dbMsg = db.assistantMessageDao().getById(message.id)
+            val dbMsg = db.assistantMessageDao().getByIdForOwner(message.id, session.ownerId)
                 ?: return AssistantMessage(
                     id = "msg_${UUID.randomUUID().toString().take(8)}",
                     conversationKey = convKey,
@@ -1299,7 +1236,7 @@ class BizChefsRepository(
 
             val txResult = db.withTransaction {
                 // Atomic single-execution claim prevents replay/double-click execution
-                val claimed = db.assistantMessageDao().markActionResolvedIfUnresolved(dbMsg.id)
+                val claimed = db.assistantMessageDao().markActionResolvedIfUnresolved(dbMsg.id, session.ownerId)
                 if (claimed != 1) {
                     throw IllegalStateException("This prepared action has already been executed or cancelled.")
                 }
@@ -1307,11 +1244,11 @@ class BizChefsRepository(
                 if (targetBizId != null) {
                     AuthorizationGuard.requireBusinessOwnedAndActive(
                         session = session,
-                        business = db.businessDao().getById(targetBizId)
+                        business = db.businessDao().getByIdForOwner(targetBizId, session.ownerId)
                     )
                 }
 
-                val dbAgent = db.aiAgentDao().getById(agent.id)
+                val dbAgent = db.aiAgentDao().getByIdForOwner(agent.id, session.ownerId)
                 val authorizedAgent = AuthorizationGuard.requireAgentAuthorized(
                     session = session,
                     agent = dbAgent,
@@ -1331,7 +1268,7 @@ class BizChefsRepository(
                     dueAt = now + 86_400_000L,
                     createdAt = now
                 )
-                db.businessTaskDao().upsert(task.toEntity())
+                db.businessTaskDao().upsert(task.toEntity(session.ownerId))
                 insertAuditInternal(
                     actorId = session.ownerId,
                     actorRole = UserRole.OWNER,
@@ -1394,7 +1331,7 @@ class BizChefsRepository(
             val session = requireUnlockedSession()
             val now = System.currentTimeMillis()
             val error: Exception? = db.withTransaction {
-                val dbMsg = db.assistantMessageDao().getById(message.id)
+                val dbMsg = db.assistantMessageDao().getByIdForOwner(message.id, session.ownerId)
                     ?: return@withTransaction IllegalArgumentException("Prepared action not found.")
                 if (dbMsg.kind != AssistantResponseKind.ACTION_PREPARED.name ||
                     dbMsg.actionId.isNullOrBlank() ||
@@ -1409,7 +1346,7 @@ class BizChefsRepository(
 
                 val agentId = dbMsg.agentId
                     ?: return@withTransaction SecurityException("Prepared action has no verifiable agent.")
-                val agent = db.aiAgentDao().getById(agentId)
+                val agent = db.aiAgentDao().getByIdForOwner(agentId, session.ownerId)
                     ?: return@withTransaction SecurityException("Prepared action agent no longer exists.")
                 if (agent.ownerId != session.ownerId) {
                     return@withTransaction SecurityException("Cross-tenant prepared action access denied.")
@@ -1429,7 +1366,7 @@ class BizChefsRepository(
                 if (dbMsg.businessId != null) {
                     AuthorizationGuard.requireBusinessOwnedAndActive(
                         session = session,
-                        business = db.businessDao().getById(dbMsg.businessId),
+                        business = db.businessDao().getByIdForOwner(dbMsg.businessId, session.ownerId),
                         allowInactive = true
                     )
                 }
@@ -1441,7 +1378,7 @@ class BizChefsRepository(
                     return@withTransaction SecurityException("Prepared action payload integrity check failed.")
                 }
 
-                val claimed = db.assistantMessageDao().markActionResolvedIfUnresolved(dbMsg.id)
+                val claimed = db.assistantMessageDao().markActionResolvedIfUnresolved(dbMsg.id, session.ownerId)
                 if (claimed != 1) {
                     return@withTransaction IllegalStateException("Prepared action already resolved.")
                 }
@@ -1457,7 +1394,7 @@ class BizChefsRepository(
                         kind = AssistantResponseKind.ACTION_REJECTED,
                         actionId = dbMsg.actionId,
                         createdAt = now
-                    ).toEntity()
+                    ).toEntity(session.ownerId)
                 )
                 insertAuditInternal(
                     actorId = session.ownerId,
@@ -1493,7 +1430,7 @@ class BizChefsRepository(
             if (businessId != null) {
                 AuthorizationGuard.requireBusinessOwnedAndActive(
                     session = session,
-                    business = db.businessDao().getById(businessId)
+                    business = db.businessDao().getByIdForOwner(businessId, session.ownerId)
                 )
             }
             val rule = AutomationRule(
@@ -1510,7 +1447,7 @@ class BizChefsRepository(
                 createdAt = System.currentTimeMillis()
             )
             db.withTransaction {
-                db.automationDao().upsertRule(rule.toEntity())
+                db.automationDao().upsertRule(rule.toEntity(session.ownerId))
                 insertAuditInternal(
                     actorId = session.ownerId,
                     actorRole = UserRole.OWNER,
@@ -1531,12 +1468,12 @@ class BizChefsRepository(
     suspend fun toggleAutomationRule(ruleId: String, enabled: Boolean): Result<Unit> {
         return try {
             val session = requireUnlockedSession()
-            val rule = db.automationDao().getRuleById(ruleId)
+            val rule = db.automationDao().getRuleByIdForOwner(ruleId, session.ownerId)
                 ?: return Result.failure(IllegalArgumentException("Automation rule not found."))
             if (rule.businessId != null) {
                 AuthorizationGuard.requireBusinessOwnedAndActive(
                     session = session,
-                    business = db.businessDao().getById(rule.businessId),
+                    business = db.businessDao().getByIdForOwner(rule.businessId, session.ownerId),
                     allowInactive = true
                 )
             }
@@ -1564,38 +1501,40 @@ class BizChefsRepository(
         rule: AutomationRule,
         idempotencyKey: String = "idem_${rule.id}_${System.currentTimeMillis() / 5_000L}"
     ): Result<AutomationLog> {
-        // Idempotency keys are global across rules; serialize equal keys without retaining
-        // an unbounded mutex entry for every key ever seen.
-        return withAutomationIdempotencyLock(idempotencyKey) {
+        val session = try {
+            requireUnlockedSession()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            return Result.failure(e)
+        }
+        // Serialize retries only within this owner. Different local workspaces may
+        // legitimately reuse the same opaque idempotency key.
+        val scopedLockKey = "${session.ownerId.length}:${session.ownerId}:$idempotencyKey"
+        return withAutomationIdempotencyLock(scopedLockKey) {
             try {
-                val session = requireUnlockedSession()
-                val dbRule = db.automationDao().getRuleById(rule.id)?.toDomain()
+                val dbRule = db.automationDao().getRuleByIdForOwner(rule.id, session.ownerId)?.toDomain()
                     ?: return@withAutomationIdempotencyLock Result.failure(IllegalArgumentException("Automation rule not found."))
 
-                // Room v3 cannot prove ownership of owner-level (null-business)
-                // automation rules. Keep them non-executable until v4 persists ownerId.
-                val targetBusinessId = dbRule.businessId
-                    ?: return@withAutomationIdempotencyLock Result.failure(
-                        SecurityException("Owner attribution is unavailable for this automation rule.")
-                    )
-                AuthorizationGuard.requireBusinessOwnedAndActive(
-                    session = session,
-                    business = db.businessDao().getById(targetBusinessId)
-                )
-
-                // Idempotency keys are global in v3. A duplicate can be reused only
-                // after proving that its original log belongs to this owner. Preserve
-                // the established same-owner cross-rule idempotency behavior.
-                val duplicate = db.automationDao().findLogByIdempotencyKey(idempotencyKey)
-                if (duplicate != null) {
-                    val duplicateBusinessId = duplicate.businessId
-                        ?: return@withAutomationIdempotencyLock Result.failure(
-                            SecurityException("Automation log has no verifiable owner scope.")
-                        )
+                // Persisted ownerId is the authoritative scope for both business-level
+                // and owner-level rules. Validate a business parent when one is present.
+                dbRule.businessId?.let { businessId ->
                     AuthorizationGuard.requireBusinessOwnedAndActive(
                         session = session,
-                        business = db.businessDao().getById(duplicateBusinessId)
+                        business = db.businessDao().getByIdForOwner(businessId, session.ownerId)
                     )
+                }
+
+                // Owner-qualified idempotency lookup preserves same-owner cross-rule reuse
+                // while preventing a duplicate key from another owner being observed.
+                val duplicate = db.automationDao().findLogByIdempotencyKeyForOwner(idempotencyKey, session.ownerId)
+                if (duplicate != null) {
+                    duplicate.businessId?.let { businessId ->
+                        AuthorizationGuard.requireBusinessOwnedAndActive(
+                            session = session,
+                            business = db.businessDao().getByIdForOwner(businessId, session.ownerId)
+                        )
+                    }
                     return@withAutomationIdempotencyLock Result.success(duplicate.toDomain())
                 }
 
@@ -1613,7 +1552,7 @@ class BizChefsRepository(
                         message = "Skipped: Rule is currently disabled.",
                         timestamp = now
                     )
-                    db.automationDao().insertLog(skipped.toEntity())
+                    db.automationDao().insertLog(skipped.toEntity(session.ownerId))
                     return@withAutomationIdempotencyLock Result.success(skipped)
                 }
 
@@ -1650,7 +1589,7 @@ class BizChefsRepository(
                     )
                     db.withTransaction {
                         check(db.automationDao().updateLastRun(dbRule.id, now, session.ownerId) == 1) { "Automation rule update failed." }
-                        db.automationDao().insertLog(queued.toEntity())
+                        db.automationDao().insertLog(queued.toEntity(session.ownerId))
                     }
                     return@withAutomationIdempotencyLock Result.success(queued)
                 }
@@ -1669,7 +1608,7 @@ class BizChefsRepository(
                         message = "Failed: External communication transport is not connected.",
                         timestamp = now
                     )
-                    db.automationDao().insertLog(failed.toEntity())
+                    db.automationDao().insertLog(failed.toEntity(session.ownerId))
                     return@withAutomationIdempotencyLock Result.success(failed)
                 }
 
@@ -1696,7 +1635,7 @@ class BizChefsRepository(
                                             priority = TaskPriority.MEDIUM,
                                             dueAt = now + 86_400_000L,
                                             createdAt = now
-                                        ).toEntity()
+                                        ).toEntity(session.ownerId)
                                     )
                                     "Created follow-up task in local workspace."
                                 }
@@ -1710,7 +1649,7 @@ class BizChefsRepository(
                                             severity = NotificationSeverity.INFO,
                                             isRead = false,
                                             createdAt = now
-                                        ).toEntity()
+                                        ).toEntity(session.ownerId)
                                     )
                                     "Owner alert recorded in dashboard notifications."
                                 }
@@ -1724,7 +1663,7 @@ class BizChefsRepository(
                                             severity = NotificationSeverity.INFO,
                                             isRead = false,
                                             createdAt = now
-                                        ).toEntity()
+                                        ).toEntity(session.ownerId)
                                     )
                                     "Generated local operational briefing notification."
                                 }
@@ -1743,7 +1682,7 @@ class BizChefsRepository(
                                 message = resultMsg,
                                 timestamp = now
                             )
-                            db.automationDao().insertLog(executed.toEntity())
+                            db.automationDao().insertLog(executed.toEntity(session.ownerId))
                             executed
                         }
                     } catch (cancelled: CancellationException) {
@@ -1765,7 +1704,7 @@ class BizChefsRepository(
                     message = "Failed after $attempts attempt(s): ${lastError?.message ?: "Unknown error"}",
                     timestamp = now
                 ).also { failedLog ->
-                    db.automationDao().insertLog(failedLog.toEntity())
+                    db.automationDao().insertLog(failedLog.toEntity(session.ownerId))
                 }
                 Result.success(finalLog)
             } catch (cancelled: CancellationException) {
@@ -1777,13 +1716,47 @@ class BizChefsRepository(
     }
 
     suspend fun saveChannelConfig(channel: CommunicationChannel, account: String, connected: Boolean): Result<Unit> {
-        // Room v3 channel_configs has no ownerId and uses channelName as a global
-        // primary key. A write here could replace another owner's configuration.
-        // Keep writes disabled until the owner-scoped v4 schema is installed.
-        requireUnlockedSession()
-        return Result.failure(
-            SecurityException("Channel configuration is temporarily unavailable until owner-scoped storage is installed.")
-        )
+        return try {
+            val session = requireUnlockedSession()
+            val cleanAccount = account.trim().take(240)
+            val id = "channel_${session.ownerId}_${channel.name}"
+            val dao = db.channelConfigDao()
+            val existing = dao.observeConfigsForOwner(session.ownerId).first()
+                .firstOrNull { it.channelName == channel.name }
+            if (existing == null) {
+                dao.insert(
+                    ChannelConfigEntity(
+                        id = id,
+                        ownerId = session.ownerId,
+                        channelName = channel.name,
+                        configuredAccount = cleanAccount,
+                        connected = connected,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+            } else {
+                check(dao.updateForOwner(
+                    id = existing.id,
+                    ownerId = session.ownerId,
+                    account = cleanAccount,
+                    connected = connected,
+                    updatedAt = System.currentTimeMillis()
+                ) == 1) { "Channel configuration update was not applied to the active owner." }
+            }
+            logAudit(
+                actorId = session.ownerId,
+                actorRole = UserRole.OWNER,
+                businessId = null,
+                action = "CHANNEL_CONFIG_UPDATED",
+                outcome = "SUCCESS",
+                details = "Updated local configuration for ${channel.name}"
+            )
+            Result.success(Unit)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
     }
 
     suspend fun recordNativeHandoffLaunched(channel: CommunicationChannel) {
@@ -1800,11 +1773,11 @@ class BizChefsRepository(
 
     suspend fun markNotificationRead(id: String) {
         val session = requireUnlockedSession()
-        val notif = db.notificationDao().getById(id) ?: return
+        val notif = db.notificationDao().getByIdForOwner(id, session.ownerId) ?: return
         if (notif.businessId != null) {
             AuthorizationGuard.requireBusinessOwnedAndActive(
                 session = session,
-                business = db.businessDao().getById(notif.businessId),
+                business = db.businessDao().getByIdForOwner(notif.businessId, session.ownerId),
                 allowInactive = true
             )
         }
@@ -1816,12 +1789,12 @@ class BizChefsRepository(
         if (message.businessId != null) {
             AuthorizationGuard.requireBusinessOwnedAndActive(
                 session = session,
-                business = db.businessDao().getById(message.businessId),
+                business = db.businessDao().getByIdForOwner(message.businessId, session.ownerId),
                 allowInactive = true
             )
         }
         if (message.agentId != null) {
-            val ag = db.aiAgentDao().getById(message.agentId)
+            val ag = db.aiAgentDao().getByIdForOwner(message.agentId, session.ownerId)
                 ?: throw IllegalArgumentException("AI agent not found.")
             if (ag.ownerId != session.ownerId) {
                 throw SecurityException("Cross-tenant assistant message write denied.")
@@ -1836,7 +1809,7 @@ class BizChefsRepository(
         } else {
             throw SecurityException("Assistant messages must be associated with an authorized agent.")
         }
-        db.assistantMessageDao().insert(message.toEntity())
+        db.assistantMessageDao().insert(message.toEntity(session.ownerId))
     }
 
     suspend fun clearConversation(conversationKey: String) {
@@ -1845,15 +1818,20 @@ class BizChefsRepository(
             "Invalid conversation key."
         }
         db.withTransaction {
-            val messages = db.assistantMessageDao().getByConversation(conversationKey)
-            if (messages.isEmpty()) return@withTransaction
+            val messages = db.assistantMessageDao().getByConversationForOwner(conversationKey, session.ownerId)
+            if (messages.isEmpty()) {
+                if (db.assistantMessageDao().hasConversationOutsideOwner(conversationKey, session.ownerId)) {
+                    throw SecurityException("Cross-tenant conversation clear denied.")
+                }
+                return@withTransaction
+            }
 
             // Never parse IDs from the conversation key: generated business IDs themselves
             // contain underscores. Derive authorization from the persisted message relations.
             messages.forEach { message ->
                 val agentId = message.agentId
                     ?: throw SecurityException("Conversation ownership cannot be verified.")
-                val agent = db.aiAgentDao().getById(agentId)
+                val agent = db.aiAgentDao().getByIdForOwner(agentId, session.ownerId)
                     ?: throw SecurityException("Conversation agent no longer exists.")
                 if (agent.ownerId != session.ownerId ||
                     (agent.businessId != null && agent.businessId != message.businessId)
@@ -1873,12 +1851,12 @@ class BizChefsRepository(
                 if (message.businessId != null) {
                     AuthorizationGuard.requireBusinessOwnedAndActive(
                         session = session,
-                        business = db.businessDao().getById(message.businessId),
+                        business = db.businessDao().getByIdForOwner(message.businessId, session.ownerId),
                         allowInactive = true
                     )
                 }
             }
-            db.assistantMessageDao().clearConversation(conversationKey)
+            db.assistantMessageDao().clearConversationForOwner(conversationKey, session.ownerId)
             insertAuditInternal(
                 actorId = session.ownerId,
                 actorRole = UserRole.OWNER,
@@ -1893,7 +1871,7 @@ class BizChefsRepository(
     suspend fun recordAgentUsage(agentId: String) {
         val session = vault.sessionFlow.first()
         if (!session.isUnlocked) return
-        val agent = db.aiAgentDao().getById(agentId) ?: return
+        val agent = db.aiAgentDao().getByIdForOwner(agentId, session.ownerId) ?: return
         if (agent.ownerId == session.ownerId) {
             db.aiAgentDao().updateLastActive(agentId, session.ownerId, System.currentTimeMillis())
         }
@@ -1920,7 +1898,7 @@ class BizChefsRepository(
             }
             UserRole.OPERATOR -> {
                 AuthorizationGuard.requireUnlockedOwner(session)
-                val agent = db.aiAgentDao().getById(actorId)
+                val agent = db.aiAgentDao().getByIdForOwner(actorId, session.ownerId)
                     ?: throw SecurityException("Audit operator identity is not a registered agent.")
                 if (agent.ownerId != session.ownerId) {
                     throw SecurityException("Cross-tenant audit actor attribution denied.")
@@ -1939,7 +1917,7 @@ class BizChefsRepository(
         val safeBusinessId = if (businessId == null) {
             null
         } else {
-            val target = db.businessDao().getById(businessId)
+            val target = db.businessDao().getByIdForOwner(businessId, session.ownerId)
             if (target?.ownerId == session.ownerId) businessId
             else if (outcome == "DENIED") null
             else throw SecurityException("Audit event cannot be attached to a foreign business.")
@@ -1955,6 +1933,14 @@ class BizChefsRepository(
         outcome: String,
         details: String
     ) {
+        // Pre-owner unlock failures cannot be attributed to an owner workspace; retain no
+        // unowned audit row rather than making it visible to whichever owner unlocks later.
+        val activeOwnerId = vault.sessionFlow.first().takeIf { it.isUnlocked }?.ownerId ?: return
+        val ownerId = when (actorRole) {
+            UserRole.OWNER -> actorId.takeIf { it == activeOwnerId }
+            UserRole.OPERATOR -> activeOwnerId.takeIf { db.aiAgentDao().getByIdForOwner(actorId, it) != null }
+            else -> null
+        } ?: return
         db.auditEventDao().insert(
             AuditEvent(
                 id = "aud_${UUID.randomUUID().toString().take(8)}",
@@ -1965,7 +1951,7 @@ class BizChefsRepository(
                 outcome = outcome.take(32),
                 details = AuthorizationGuard.scrubForAudit(details),
                 timestamp = System.currentTimeMillis()
-            ).toEntity()
+            ).toEntity(ownerId)
         )
     }
 

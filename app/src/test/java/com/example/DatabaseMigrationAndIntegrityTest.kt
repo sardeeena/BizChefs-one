@@ -134,7 +134,7 @@ class DatabaseMigrationAndIntegrityTest {
     }
 
     @Test
-    fun `migration 1 through 3 preserves valid rows across all 12 tables and invalidates legacy pending approvals`() = runTest {
+    fun `migration 1 through 4 preserves valid rows across all 12 tables and invalidates legacy pending approvals`() = runTest {
         val dbName = "migration_test_valid_v1_to_v2.db"
         val dbFile: File = context.getDatabasePath(dbName)
         val sqliteV1 = createEmptyV1Database(dbFile)
@@ -155,7 +155,7 @@ class DatabaseMigrationAndIntegrityTest {
         sqliteV1.close()
 
         val migratedDb = Room.databaseBuilder(context, BizChefsDatabase::class.java, dbName)
-            .addMigrations(BizChefsDatabase.MIGRATION_1_2, BizChefsDatabase.MIGRATION_2_3)
+            .addMigrations(BizChefsDatabase.MIGRATION_1_2, BizChefsDatabase.MIGRATION_2_3, BizChefsDatabase.MIGRATION_3_4)
             .allowMainThreadQueries()
             .build()
 
@@ -180,12 +180,38 @@ class DatabaseMigrationAndIntegrityTest {
             assertEquals("LEGACY_HISTORICAL_APPROVED", histLegacy.executionOutcome)
 
             // Migration expiration audit event exists alongside original v1 audit
-            val audits = migratedDb.auditEventDao().observeRecentEvents().first()
+            val audits = migratedDb.auditEventDao().observeRecentEventsForOwner("owner_abc").first()
             assertTrue(audits.any { it.action == "BUSINESS_CREATED" })
             assertTrue(audits.any { it.action == "LEGACY_PENDING_APPROVAL_EXPIRED" && it.businessId == "biz_1" })
 
             // Verify integrity checks
             val wdb = migratedDb.openHelper.writableDatabase
+
+            // v4 backfills only ownership proven by the preserved business/agent relationships.
+            listOf(
+                "business_tasks" to "tsk_1",
+                "notifications" to "ntf_1",
+                "audit_events" to "aud_1",
+                "automation_rules" to "auto_1",
+                "automation_logs" to "alog_1",
+                "assistant_messages" to "msg_1"
+            ).forEach { (table, id) ->
+                wdb.query("SELECT ownerId FROM `$table` WHERE id = ?", arrayOf(id)).use { c ->
+                    assertTrue("Expected row $table/$id", c.moveToFirst())
+                    assertEquals("owner_abc", c.getString(0))
+                }
+            }
+            // Legacy global channel configuration is preserved but deliberately unattributed.
+            wdb.query("SELECT id, ownerId, channelName, configuredAccount, connected, updatedAt FROM channel_configs").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("legacy_channel_" + "5748415453415050".lowercase(), c.getString(0))
+                assertTrue(c.isNull(1))
+                assertEquals("WHATSAPP", c.getString(2))
+                assertEquals("+201000000000", c.getString(3))
+                assertEquals(1, c.getInt(4))
+                assertEquals(1008L, c.getLong(5))
+                assertFalse(c.moveToNext())
+            }
             wdb.query("PRAGMA foreign_key_check").use { assertEquals(0, it.count) }
             wdb.query("PRAGMA integrity_check").use { c ->
                 assertTrue(c.moveToFirst())
@@ -238,7 +264,7 @@ class DatabaseMigrationAndIntegrityTest {
         sqliteV1.close()
 
         val migratedDb = Room.databaseBuilder(context, BizChefsDatabase::class.java, dbName)
-            .addMigrations(BizChefsDatabase.MIGRATION_1_2, BizChefsDatabase.MIGRATION_2_3)
+            .addMigrations(BizChefsDatabase.MIGRATION_1_2, BizChefsDatabase.MIGRATION_2_3, BizChefsDatabase.MIGRATION_3_4)
             .allowMainThreadQueries()
             .build()
 
@@ -275,15 +301,18 @@ class DatabaseMigrationAndIntegrityTest {
             assertNull(repairedTask!!.assignedAgentId)
             assertTrue(qDao.getForTable("business_tasks").any { it.sourceRowId == "tsk_repaired_ag" && it.resolution == QuarantineResolution.REPAIRED_SET_NULL.name && it.missingParentId == "ag_orphan_biz" })
 
-            val repairedAudit = migratedDb.auditEventDao().observeRecentEvents().first().first { it.id == "aud_orphan" }
-            assertNull(repairedAudit.businessId)
-            assertTrue(repairedAudit.details.contains("biz_missing"))
+            wdb.query("SELECT businessId, details FROM audit_events WHERE id = 'aud_orphan'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertTrue(cursor.isNull(0))
+                assertTrue(cursor.getString(1).contains("biz_missing"))
+            }
             assertTrue(qDao.getForTable("audit_events").any { it.sourceRowId == "aud_orphan" && it.resolution == QuarantineResolution.REPAIRED_SET_NULL.name })
 
-            val repairedMsg = migratedDb.assistantMessageDao().getById("msg_orphan")
-            assertNotNull(repairedMsg)
-            assertNull(repairedMsg!!.agentId)
-            assertNull(repairedMsg.businessId)
+            wdb.query("SELECT agentId, businessId FROM assistant_messages WHERE id = 'msg_orphan'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertTrue(cursor.isNull(0))
+                assertTrue(cursor.isNull(1))
+            }
             assertTrue(qDao.getForTable("assistant_messages").any { it.sourceRowId == "msg_orphan" && it.resolution == QuarantineResolution.REPAIRED_SET_NULL.name })
 
             wdb.query("PRAGMA foreign_key_check").use { assertEquals(0, it.count) }
@@ -309,7 +338,7 @@ class DatabaseMigrationAndIntegrityTest {
 
         val dsScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
         val migratedDb = Room.databaseBuilder(context, BizChefsDatabase::class.java, dbName)
-            .addMigrations(BizChefsDatabase.MIGRATION_1_2, BizChefsDatabase.MIGRATION_2_3)
+            .addMigrations(BizChefsDatabase.MIGRATION_1_2, BizChefsDatabase.MIGRATION_2_3, BizChefsDatabase.MIGRATION_3_4)
             .allowMainThreadQueries()
             .build()
         try {
@@ -355,7 +384,7 @@ class DatabaseMigrationAndIntegrityTest {
     }
 
     @Test
-    fun `historical Room v2 database upgrades directly to v3 and preserves ledger and audit rows`() = runTest {
+    fun `historical Room v2 database upgrades through v3 to v4 and preserves ledger and audit rows`() = runTest {
         val dbName = "historical_v2_to_v3.db"
         val dbFile = context.getDatabasePath(dbName)
         dbFile.parentFile?.mkdirs()
@@ -386,12 +415,12 @@ class DatabaseMigrationAndIntegrityTest {
         legacy.close()
 
         val upgraded = Room.databaseBuilder(context, BizChefsDatabase::class.java, dbName)
-            .addMigrations(BizChefsDatabase.MIGRATION_2_3)
+            .addMigrations(BizChefsDatabase.MIGRATION_2_3, BizChefsDatabase.MIGRATION_3_4)
             .allowMainThreadQueries()
             .build()
         try {
             val db = upgraded.openHelper.writableDatabase
-            assertEquals(3, db.version)
+            assertEquals(4, db.version)
             assertNotNull(upgraded.ownerWorkspaceDao().getById("owner_v2"))
             assertEquals(1, upgraded.financialRecordDao().countForBusiness("biz_v2"))
             db.query("SELECT COUNT(*) FROM audit_events WHERE id = 'audit_v2'").use { cursor ->
@@ -412,7 +441,157 @@ class DatabaseMigrationAndIntegrityTest {
 
 
     @Test
-    fun `fresh v3 install schema and migrated v1 through v2 to v3 schema are structurally identical and match 3_json`() {
+    fun `direct v3 to v4 migration preserves ownership data and rolls back atomically`() {
+        fun createV3Database(file: File): SQLiteDatabase {
+            file.parentFile?.mkdirs()
+            if (file.exists()) file.delete()
+            val schemaFile = listOf(
+                File("schemas/com.example.data.local.BizChefsDatabase/3.json"),
+                File("app/schemas/com.example.data.local.BizChefsDatabase/3.json")
+            ).first { it.exists() }
+            val schema = JSONObject(schemaFile.readText()).getJSONObject("database")
+            val legacy = SQLiteDatabase.openOrCreateDatabase(file, null)
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                val table = entity.getString("tableName")
+                legacy.execSQL(entity.getString("createSql").replace("$" + "{TABLE_NAME}", table))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) {
+                    legacy.execSQL(indices.getJSONObject(j).getString("createSql").replace("$" + "{TABLE_NAME}", table))
+                }
+            }
+            val setup = schema.getJSONArray("setupQueries")
+            for (i in 0 until setup.length()) legacy.execSQL(setup.getString(i))
+            legacy.version = 3
+            return legacy
+        }
+
+        val dbName = "direct_v3_to_v4.db"
+        val dbFile = context.getDatabasePath(dbName)
+        val legacy = createV3Database(dbFile)
+        legacy.execSQL("INSERT INTO owner_workspaces VALUES ('owner_v3', 'Owner', 1, 1)")
+        legacy.execSQL("INSERT INTO businesses VALUES ('biz_v3', 'owner_v3', 'Existing', 'Cafe', 'EGP', '', 1, 1)")
+        legacy.execSQL("INSERT INTO ai_agents VALUES ('agent_v3', 'owner_v3', 'biz_v3', 'Operator', 'OPERATIONS_MANAGER', '', 'CREATE_TASKS', 1, 'ACTIVE', NULL, 1)")
+        legacy.execSQL("INSERT INTO business_tasks VALUES ('task_v3', 'biz_v3', 'agent_v3', 'Preserve task', '', 'PENDING', 'LOW', 2, 1)")
+        legacy.execSQL("INSERT INTO notifications VALUES ('notice_v3', 'biz_v3', 'Preserve notice', '', 'INFO', 0, 1)")
+        legacy.execSQL("INSERT INTO audit_events VALUES ('audit_v3', 'owner_v3', 'OWNER', 'biz_v3', 'PRESERVE', 'SUCCESS', 'audit payload', 1)")
+        legacy.execSQL("INSERT INTO automation_rules VALUES ('rule_v3', 'biz_v3', 'Rule', 'MANUAL_DISPATCH', '', 'NOTIFY_OWNER', 0, 1, 2, NULL, 1)")
+        legacy.execSQL("INSERT INTO automation_logs VALUES ('log_v3', 'rule_v3', 'Rule', 'biz_v3', 'idem_v3', 'EXECUTED', 1, 1, 'log payload', 1)")
+        legacy.execSQL("INSERT INTO assistant_messages VALUES ('message_v3', 'biz_biz_v3_agent_v3', 'AI', 'agent_v3', 'Operator', 'biz_v3', 'message payload', 'ANSWER', NULL, NULL, NULL, NULL, NULL, 0, 1)")
+        legacy.execSQL("INSERT INTO channel_configs VALUES ('WHATSAPP', '+201000000000', 1, 1)")
+        legacy.execSQL("INSERT INTO owner_workspaces VALUES ('owner_v3b', 'Other Owner', 1, 1)")
+        legacy.execSQL("INSERT INTO businesses VALUES ('biz_v3b', 'owner_v3b', 'Other Business', 'Cafe', 'EGP', '', 1, 1)")
+        legacy.execSQL("INSERT INTO ai_agents VALUES ('agent_v3b', 'owner_v3b', 'biz_v3b', 'Other Operator', 'OPERATIONS_MANAGER', '', 'CREATE_TASKS', 1, 'ACTIVE', NULL, 1)")
+        legacy.execSQL("INSERT INTO business_tasks VALUES ('task_conflict', 'biz_v3', 'agent_v3b', 'Conflicting task', '', 'PENDING', 'LOW', 2, 1)")
+        legacy.execSQL("INSERT INTO assistant_messages VALUES ('message_conflict', 'biz_biz_v3_agent_v3b', 'AI', 'agent_v3b', 'Other Operator', 'biz_v3', 'conflicting message', 'ANSWER', NULL, NULL, NULL, NULL, NULL, 0, 1)")
+        legacy.execSQL("INSERT INTO automation_logs VALUES ('log_conflict', 'rule_v3', 'Rule', 'biz_v3b', 'idem_conflict', 'FAILED', 1, 0, 'conflicting log', 1)")
+        legacy.execSQL("INSERT INTO audit_events VALUES ('audit_missing_business', 'agent_v3b', 'OPERATOR', NULL, 'LEGACY_ACTION', 'SUCCESS', 'missing business scope', 2)")
+        legacy.close()
+
+        val migrated = Room.databaseBuilder(context, BizChefsDatabase::class.java, dbName)
+            .addMigrations(BizChefsDatabase.MIGRATION_3_4)
+            .addCallback(BizChefsDatabase.INTEGRITY_CALLBACK)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val db = migrated.openHelper.writableDatabase
+            assertEquals(4, db.version)
+            listOf(
+                "business_tasks" to "task_v3",
+                "notifications" to "notice_v3",
+                "audit_events" to "audit_v3",
+                "automation_rules" to "rule_v3",
+                "automation_logs" to "log_v3",
+                "assistant_messages" to "message_v3"
+            ).forEach { (table, id) ->
+                db.query("SELECT ownerId FROM `$table` WHERE id = ?", arrayOf(id)).use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals("owner_v3", cursor.getString(0))
+                }
+            }
+            db.query("SELECT ownerId, configuredAccount FROM channel_configs WHERE channelName = 'WHATSAPP'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertTrue(cursor.isNull(0))
+                assertEquals("+201000000000", cursor.getString(1))
+            }
+            assertThrowsFkConstraint {
+                db.execSQL("INSERT INTO notifications(id, businessId, title, body, severity, isRead, createdAt, ownerId) VALUES ('bad_owner', 'biz_v3', 'Bad', '', 'INFO', 0, 2, 'owner_missing')")
+            }
+            listOf("task_conflict", "message_conflict", "log_conflict", "audit_missing_business").forEach { rowId ->
+                val table = when (rowId) {
+                    "task_conflict" -> "business_tasks"
+                    "message_conflict" -> "assistant_messages"
+                    "log_conflict" -> "automation_logs"
+                    else -> "audit_events"
+                }
+                db.query("SELECT ownerId FROM `$table` WHERE id = ?", arrayOf(rowId)).use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertTrue("Conflicting $table row must remain unattributed", cursor.isNull(0))
+                }
+                db.query("SELECT COUNT(*) FROM legacy_quarantine WHERE sourceRowId = ?", arrayOf(rowId)).use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals("Conflicting row must have a full quarantine snapshot", 1, cursor.getInt(0))
+                }
+            }
+            db.query("PRAGMA foreign_key_check").use { assertEquals(0, it.count) }
+            db.query("PRAGMA integrity_check").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("ok", cursor.getString(0))
+            }
+        } finally {
+            migrated.close()
+            dbFile.delete()
+        }
+
+        val rollbackName = "direct_v3_to_v4_rollback.db"
+        val rollbackFile = context.getDatabasePath(rollbackName)
+        val rollbackDb = createV3Database(rollbackFile)
+        rollbackDb.execSQL("INSERT INTO owner_workspaces VALUES ('owner_rollback', 'Owner', 1, 1)")
+        rollbackDb.execSQL("INSERT INTO businesses VALUES ('biz_rollback', 'owner_rollback', 'Keep', 'Cafe', 'EGP', '', 1, 1)")
+        rollbackDb.close()
+        val failingMigration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                BizChefsDatabase.MIGRATION_3_4.migrate(db)
+                throw IllegalStateException("Simulated failure after v3 to v4 migration work")
+            }
+        }
+        val broken = Room.databaseBuilder(context, BizChefsDatabase::class.java, rollbackName)
+            .addMigrations(failingMigration)
+            .allowMainThreadQueries()
+            .build()
+        var failed = false
+        try {
+            broken.openHelper.writableDatabase
+        } catch (_: IllegalStateException) {
+            failed = true
+        } finally {
+            broken.close()
+        }
+        assertTrue(failed)
+        val unchanged = SQLiteDatabase.openDatabase(rollbackFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
+        try {
+            assertEquals(3, unchanged.version)
+            unchanged.rawQuery("PRAGMA table_info(business_tasks)", null).use { cursor ->
+                val names = mutableListOf<String>()
+                while (cursor.moveToNext()) names += cursor.getString(cursor.getColumnIndexOrThrow("name"))
+                assertFalse(names.contains("ownerId"))
+            }
+            unchanged.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'channel_configs'", null).use {
+                assertTrue(it.moveToFirst())
+            }
+            unchanged.rawQuery("SELECT COUNT(*) FROM businesses WHERE id = 'biz_rollback'", null).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(1, cursor.getInt(0))
+            }
+        } finally {
+            unchanged.close()
+            rollbackFile.delete()
+        }
+    }
+
+    @Test
+    fun `fresh v4 install schema and migrated v1 through v4 schema are structurally identical and match 4_json`() {
         val freshName = "schema_equiv_fresh.db"
         val migratedName = "schema_equiv_migrated.db"
         val freshFile = context.getDatabasePath(freshName)
@@ -424,7 +603,7 @@ class DatabaseMigrationAndIntegrityTest {
             .allowMainThreadQueries()
             .build()
         val migratedDb = Room.databaseBuilder(context, BizChefsDatabase::class.java, migratedName)
-            .addMigrations(BizChefsDatabase.MIGRATION_1_2, BizChefsDatabase.MIGRATION_2_3)
+            .addMigrations(BizChefsDatabase.MIGRATION_1_2, BizChefsDatabase.MIGRATION_2_3, BizChefsDatabase.MIGRATION_3_4)
             .allowMainThreadQueries()
             .build()
 
@@ -437,14 +616,15 @@ class DatabaseMigrationAndIntegrityTest {
                 assertEquals("Column/FK/Index mismatch on table $table", expected, migratedStructure[table])
             }
 
-            // Confirm Room generated the v3 schema export and includes the quarantine table.
+            // Confirm Room generated the v4 schema export and includes owner attribution columns.
             val schemaFile = listOf(
-                File("schemas/com.example.data.local.BizChefsDatabase/3.json"),
-                File("app/schemas/com.example.data.local.BizChefsDatabase/3.json")
+                File("schemas/com.example.data.local.BizChefsDatabase/4.json"),
+                File("app/schemas/com.example.data.local.BizChefsDatabase/4.json")
             ).first { it.exists() }
             val schemaJson = schemaFile.readText()
-            assertTrue(schemaJson.contains("\"version\": 3"))
+            assertTrue(schemaJson.contains("\"version\": 4"))
             assertTrue(schemaJson.contains("\"tableName\": \"legacy_quarantine\""))
+            assertTrue(schemaJson.contains("\"ownerId\""))
         } finally {
             freshDb.close()
             migratedDb.close()
@@ -473,11 +653,11 @@ class DatabaseMigrationAndIntegrityTest {
             sdb.execSQL("INSERT INTO owner_workspaces VALUES ('own_1', 'Owner', 1, 1)")
             sdb.execSQL("INSERT INTO businesses VALUES ('biz_1', 'own_1', 'Co', 'Tech', 'USD', '', 1, 1)")
             sdb.execSQL("INSERT INTO ai_agents VALUES ('ag_1', 'own_1', 'biz_1', 'Agent 1', 'OPERATIONS_MANAGER', '', 'CREATE_TASKS', 1, 'ACTIVE', NULL, 1)")
-            sdb.execSQL("INSERT INTO business_tasks VALUES ('tsk_1', 'biz_1', 'ag_1', 'Task', '', 'PENDING', 'LOW', 2, 1)")
-            sdb.execSQL("INSERT INTO notifications VALUES ('ntf_1', 'biz_1', 'Ntf', 'Body', 'INFO', 0, 1)")
-            sdb.execSQL("INSERT INTO assistant_messages VALUES ('msg_1', 'k', 'AI', 'ag_1', 'Agent 1', 'biz_1', 'Hi', 'ANSWER', NULL, NULL, NULL, NULL, NULL, 0, 1)")
-            sdb.execSQL("INSERT INTO automation_rules VALUES ('rule_1', 'biz_1', 'Rule', 'MANUAL_DISPATCH', '', 'NOTIFY_OWNER', 0, 1, 2, NULL, 1)")
-            sdb.execSQL("INSERT INTO automation_logs VALUES ('alog_1', 'rule_1', 'Rule', 'biz_1', 'idem_1', 'EXECUTED', 1, 1, 'Done', 1)")
+            sdb.execSQL("INSERT INTO business_tasks(id, businessId, assignedAgentId, title, notes, status, priority, dueAt, createdAt, ownerId) VALUES ('tsk_1', 'biz_1', 'ag_1', 'Task', '', 'PENDING', 'LOW', 2, 1, 'own_1')")
+            sdb.execSQL("INSERT INTO notifications(id, businessId, title, body, severity, isRead, createdAt, ownerId) VALUES ('ntf_1', 'biz_1', 'Ntf', 'Body', 'INFO', 0, 1, 'own_1')")
+            sdb.execSQL("INSERT INTO assistant_messages(id, conversationKey, sender, agentId, agentName, businessId, text, kind, actionId, proposedToolName, proposedToolPayload, payloadHash, approvalId, actionResolved, createdAt, ownerId) VALUES ('msg_1', 'k', 'AI', 'ag_1', 'Agent 1', 'biz_1', 'Hi', 'ANSWER', NULL, NULL, NULL, NULL, NULL, 0, 1, 'own_1')")
+            sdb.execSQL("INSERT INTO automation_rules(id, businessId, name, trigger, conditionText, action, requireApproval, enabled, maxRetries, lastRunAt, createdAt, ownerId) VALUES ('rule_1', 'biz_1', 'Rule', 'MANUAL_DISPATCH', '', 'NOTIFY_OWNER', 0, 1, 2, NULL, 1, 'own_1')")
+            sdb.execSQL("INSERT INTO automation_logs(id, ruleId, ruleName, businessId, idempotencyKey, outcome, attemptCount, succeeded, message, timestamp, ownerId) VALUES ('alog_1', 'rule_1', 'Rule', 'biz_1', 'idem_1', 'EXECUTED', 1, 1, 'Done', 1, 'own_1')")
 
             // 1. RESTRICT blocks deleting business with child tasks/notifications/agents
             assertThrowsFkConstraint {

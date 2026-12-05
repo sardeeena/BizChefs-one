@@ -55,6 +55,7 @@ class AuthorizationAndApprovalHardeningTest {
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         db = Room.inMemoryDatabaseBuilder(context, BizChefsDatabase::class.java)
+            .addCallback(BizChefsDatabase.INTEGRITY_CALLBACK)
             .allowMainThreadQueries()
             .build()
         dsScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -179,7 +180,7 @@ class AuthorizationAndApprovalHardeningTest {
         db.approvalRequestDao().insert(
             ApprovalRequestEntity(
                 id = "apr_b",
-                businessId = null,
+                businessId = "biz_b",
                 agentId = "ag_b",
                 agentName = "Foreign Agent",
                 actionId = "act_b_1",
@@ -196,23 +197,23 @@ class AuthorizationAndApprovalHardeningTest {
             )
         )
 
-        // Unlocked Owner A cannot see Owner B's business, agent, or approval (even with businessId=null)
+        // Unlocked Owner A cannot see Owner B's business, agent, or approval.
         assertEquals(listOf(myBiz.id), repository.businessesFlow.first().map { it.id })
         assertFalse(repository.approvalsFlow.first().any { it.id == "apr_b" })
 
-        // Seed a personal task linked to a foreign owner's agent. The row has no businessId,
-        // so mutation must validate the assigned agent's owner rather than trusting NULL scope.
+        // Seed a foreign-owner business task with explicit persisted attribution.
         db.businessTaskDao().upsert(
             com.example.data.local.BusinessTaskEntity(
                 id = "tsk_b",
-                businessId = null,
+                businessId = "biz_b",
                 assignedAgentId = "ag_b",
                 title = "Foreign personal task",
                 notes = "",
                 status = TaskStatus.PENDING.name,
                 priority = TaskPriority.HIGH.name,
                 dueAt = now + 60_000L,
-                createdAt = now
+                createdAt = now,
+                ownerId = "owner_b"
             )
         )
 
@@ -293,7 +294,7 @@ class AuthorizationAndApprovalHardeningTest {
     }
 
     @Test
-    fun `unattributed channel configuration writes fail closed`() = runTest {
+    fun `channel configuration writes and reads are scoped to the active owner`() = runTest {
         repository.initializeOwner("Owner A", "", "4821").getOrThrow()
 
         val result = repository.saveChannelConfig(
@@ -302,9 +303,13 @@ class AuthorizationAndApprovalHardeningTest {
             connected = true
         )
 
-        assertTrue(result.isFailure)
-        assertTrue(result.exceptionOrNull() is SecurityException)
-        assertTrue(db.channelConfigDao().observeConfigs().first().isEmpty())
+        assertTrue(result.isSuccess)
+        val ownerId = repository.sessionFlow.first().ownerId
+        val configs = db.channelConfigDao().observeConfigsForOwner(ownerId).first()
+        assertEquals(1, configs.size)
+        assertEquals(ownerId, configs.single().ownerId)
+        assertEquals(CommunicationChannel.entries.first().name, configs.single().channelName)
+        assertTrue(configs.single().connected)
     }
 
     @Test
@@ -589,7 +594,8 @@ class AuthorizationAndApprovalHardeningTest {
                 payloadHash = orphanHash,
                 approvalId = null,
                 actionResolved = false,
-                createdAt = System.currentTimeMillis()
+                createdAt = System.currentTimeMillis(),
+                ownerId = repository.sessionFlow.first().ownerId
             )
         )
         val orphanAction = AssistantMessage(
@@ -608,7 +614,7 @@ class AuthorizationAndApprovalHardeningTest {
             createdAt = System.currentTimeMillis()
         )
         assertTrue(repository.declinePreparedAssistantAction(orphanAction).isFailure)
-        assertFalse(db.assistantMessageDao().getById(orphanId)!!.actionResolved)
+        assertFalse(db.assistantMessageDao().getByIdForOwner(orphanId, repository.sessionFlow.first().ownerId)!!.actionResolved)
     }
 
 
@@ -662,13 +668,14 @@ class AuthorizationAndApprovalHardeningTest {
             payloadHash = null,
             approvalId = null,
             actionResolved = false,
-            createdAt = now
+            createdAt = now,
+            ownerId = "owner_foreign"
         )
         db.assistantMessageDao().insert(foreignMessage)
 
         val denied = runCatching { repository.clearConversation(foreignKey) }
         assertTrue("Foreign conversation deletion must be denied", denied.isFailure)
-        assertEquals(1, db.assistantMessageDao().getByConversation(foreignKey).size)
+        assertEquals(1, db.assistantMessageDao().getByConversationForOwner(foreignKey, "owner_foreign").size)
         assertTrue(
             "Saving a foreign agent message must be denied",
             runCatching {
@@ -703,7 +710,7 @@ class AuthorizationAndApprovalHardeningTest {
             )
         )
         repository.clearConversation(ownedKey)
-        assertTrue(db.assistantMessageDao().getByConversation(ownedKey).isEmpty())
+        assertTrue(db.assistantMessageDao().getByConversationForOwner(ownedKey, repository.sessionFlow.first().ownerId).isEmpty())
 
         // Personal Operator conversations may reference an owned business while retaining
         // the personal key; clearing must validate both relations without rejecting this case.
@@ -723,7 +730,7 @@ class AuthorizationAndApprovalHardeningTest {
             )
         )
         repository.clearConversation(personalKey)
-        assertTrue(db.assistantMessageDao().getByConversation(personalKey).isEmpty())
+        assertTrue(db.assistantMessageDao().getByConversationForOwner(personalKey, repository.sessionFlow.first().ownerId).isEmpty())
     }
 
     @Test

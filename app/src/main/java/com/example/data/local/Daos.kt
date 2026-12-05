@@ -26,6 +26,9 @@ interface BusinessDao {
     @Query("SELECT * FROM businesses WHERE active = 1 ORDER BY createdAt DESC")
     fun observeBusinesses(): Flow<List<BusinessEntity>>
 
+    @Query("SELECT * FROM businesses WHERE id = :id AND ownerId = :ownerId LIMIT 1")
+    suspend fun getByIdForOwner(id: String, ownerId: String): BusinessEntity?
+
     @Query("SELECT * FROM businesses WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): BusinessEntity?
 
@@ -41,6 +44,14 @@ interface BusinessDao {
 
 @Dao
 interface BusinessMemberDao {
+    @Query("""
+        SELECT m.* FROM business_members m
+        INNER JOIN businesses b ON b.id = m.businessId
+        WHERE m.businessId = :businessId AND b.ownerId = :ownerId
+        ORDER BY m.addedAt DESC
+    """)
+    fun observeMembersForOwner(businessId: String, ownerId: String): Flow<List<BusinessMemberEntity>>
+
     @Query("SELECT * FROM business_members WHERE businessId = :businessId ORDER BY addedAt DESC")
     fun observeMembersForBusiness(businessId: String): Flow<List<BusinessMemberEntity>>
 
@@ -65,6 +76,9 @@ interface AiAgentDao {
     @Query("SELECT * FROM ai_agents ORDER BY createdAt DESC")
     fun observeAllAgents(): Flow<List<AiAgentEntity>>
 
+    @Query("SELECT * FROM ai_agents WHERE id = :id AND ownerId = :ownerId LIMIT 1")
+    suspend fun getByIdForOwner(id: String, ownerId: String): AiAgentEntity?
+
     @Query("SELECT * FROM ai_agents WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): AiAgentEntity?
 
@@ -83,8 +97,11 @@ interface AiAgentDao {
 
 @Dao
 interface BusinessTaskDao {
-    @Query("SELECT * FROM business_tasks ORDER BY dueAt ASC, createdAt DESC")
-    fun observeAllTasks(): Flow<List<BusinessTaskEntity>>
+    @Query("SELECT * FROM business_tasks WHERE ownerId = :ownerId ORDER BY dueAt ASC, createdAt DESC")
+    fun observeTasksForOwner(ownerId: String): Flow<List<BusinessTaskEntity>>
+
+    @Query("SELECT * FROM business_tasks WHERE id = :id AND ownerId = :ownerId LIMIT 1")
+    suspend fun getByIdForOwner(id: String, ownerId: String): BusinessTaskEntity?
 
     @Query("SELECT * FROM business_tasks WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): BusinessTaskEntity?
@@ -95,7 +112,7 @@ interface BusinessTaskDao {
     @Query(
         """
         UPDATE business_tasks SET status = :status
-        WHERE id = :id AND (
+        WHERE id = :id AND ownerId = :ownerId AND (
             (
                 businessId IN (SELECT id FROM businesses WHERE ownerId = :ownerId)
                 AND (
@@ -108,8 +125,10 @@ interface BusinessTaskDao {
                 )
             )
             OR (
-                businessId IS NULL AND assignedAgentId IN (
-                    SELECT id FROM ai_agents WHERE ownerId = :ownerId AND businessId IS NULL
+                businessId IS NULL AND (
+                    assignedAgentId IS NULL OR assignedAgentId IN (
+                        SELECT id FROM ai_agents WHERE ownerId = :ownerId AND businessId IS NULL
+                    )
                 )
             )
         )
@@ -120,7 +139,7 @@ interface BusinessTaskDao {
     @Query(
         """
         DELETE FROM business_tasks
-        WHERE id = :id AND (
+        WHERE id = :id AND ownerId = :ownerId AND (
             (
                 businessId IN (SELECT id FROM businesses WHERE ownerId = :ownerId)
                 AND (
@@ -133,8 +152,10 @@ interface BusinessTaskDao {
                 )
             )
             OR (
-                businessId IS NULL AND assignedAgentId IN (
-                    SELECT id FROM ai_agents WHERE ownerId = :ownerId AND businessId IS NULL
+                businessId IS NULL AND (
+                    assignedAgentId IS NULL OR assignedAgentId IN (
+                        SELECT id FROM ai_agents WHERE ownerId = :ownerId AND businessId IS NULL
+                    )
                 )
             )
         )
@@ -145,6 +166,27 @@ interface BusinessTaskDao {
 
 @Dao
 interface ApprovalRequestDao {
+    @Query("""
+        SELECT ar.* FROM approval_requests ar
+        INNER JOIN ai_agents a ON a.id = ar.agentId
+        WHERE a.ownerId = :ownerId
+          AND (a.businessId IS NULL OR a.businessId = ar.businessId)
+          AND (ar.businessId IS NULL OR EXISTS (
+              SELECT 1 FROM businesses b WHERE b.id = ar.businessId AND b.ownerId = :ownerId
+          ))
+        ORDER BY ar.createdAt DESC
+    """)
+    fun observeForOwner(ownerId: String): Flow<List<ApprovalRequestEntity>>
+
+    @Query("SELECT * FROM approval_requests WHERE id = :id AND EXISTS (SELECT 1 FROM ai_agents a WHERE a.id = approval_requests.agentId AND a.ownerId = :ownerId AND (a.businessId IS NULL OR a.businessId = approval_requests.businessId)) AND (businessId IS NULL OR EXISTS (SELECT 1 FROM businesses b WHERE b.id = approval_requests.businessId AND b.ownerId = :ownerId)) LIMIT 1")
+    suspend fun getByIdForOwner(id: String, ownerId: String): ApprovalRequestEntity?
+
+    @Query("SELECT * FROM approval_requests WHERE actionId = :actionId AND EXISTS (SELECT 1 FROM ai_agents a WHERE a.id = approval_requests.agentId AND a.ownerId = :ownerId AND (a.businessId IS NULL OR a.businessId = approval_requests.businessId)) AND (businessId IS NULL OR EXISTS (SELECT 1 FROM businesses b WHERE b.id = approval_requests.businessId AND b.ownerId = :ownerId)) LIMIT 1")
+    suspend fun getByActionIdForOwner(actionId: String, ownerId: String): ApprovalRequestEntity?
+
+    @Query("SELECT EXISTS(SELECT 1 FROM approval_requests WHERE actionId = :actionId)")
+    suspend fun actionIdExists(actionId: String): Boolean
+
     @Query("SELECT * FROM approval_requests ORDER BY createdAt DESC")
     fun observeAllApprovals(): Flow<List<ApprovalRequestEntity>>
 
@@ -169,6 +211,35 @@ interface ApprovalRequestDao {
             resolvedBy = :resolvedBy,
             executionOutcome = :executionOutcome
         WHERE id = :id AND status = 'PENDING'
+          AND EXISTS (
+              SELECT 1 FROM ai_agents a
+              WHERE a.id = approval_requests.agentId
+                AND a.ownerId = :ownerId
+                AND (a.businessId IS NULL OR a.businessId = approval_requests.businessId)
+          )
+          AND (businessId IS NULL OR EXISTS (
+              SELECT 1 FROM businesses b
+              WHERE b.id = approval_requests.businessId AND b.ownerId = :ownerId
+          ))
+        """
+    )
+    suspend fun resolveIfPendingForOwner(
+        id: String,
+        ownerId: String,
+        newStatus: String,
+        resolvedAt: Long,
+        resolvedBy: String,
+        executionOutcome: String
+    ): Int
+
+    @Query(
+        """
+        UPDATE approval_requests
+        SET status = :newStatus,
+            resolvedAt = :resolvedAt,
+            resolvedBy = :resolvedBy,
+            executionOutcome = :executionOutcome
+        WHERE id = :id AND status = 'PENDING'
         """
     )
     suspend fun resolveIfPending(
@@ -182,8 +253,19 @@ interface ApprovalRequestDao {
 
 @Dao
 interface FinancialRecordDao {
+    @Query("""
+        SELECT fr.* FROM financial_records fr
+        INNER JOIN businesses b ON b.id = fr.businessId
+        WHERE b.ownerId = :ownerId
+        ORDER BY fr.recordedAt DESC
+    """)
+    fun observeForOwner(ownerId: String): Flow<List<FinancialRecordEntity>>
+
     @Query("SELECT * FROM financial_records ORDER BY recordedAt DESC")
     fun observeAllRecords(): Flow<List<FinancialRecordEntity>>
+
+    @Query("SELECT COUNT(*) FROM financial_records WHERE businessId = :businessId AND EXISTS (SELECT 1 FROM businesses b WHERE b.id = financial_records.businessId AND b.ownerId = :ownerId)")
+    suspend fun countForBusinessForOwner(businessId: String, ownerId: String): Int
 
     @Query("SELECT COUNT(*) FROM financial_records WHERE businessId = :businessId")
     suspend fun countForBusiness(businessId: String): Int
@@ -194,8 +276,11 @@ interface FinancialRecordDao {
 
 @Dao
 interface NotificationDao {
-    @Query("SELECT * FROM notifications ORDER BY createdAt DESC")
-    fun observeAllNotifications(): Flow<List<NotificationEntity>>
+    @Query("SELECT * FROM notifications WHERE ownerId = :ownerId ORDER BY createdAt DESC")
+    fun observeForOwner(ownerId: String): Flow<List<NotificationEntity>>
+
+    @Query("SELECT * FROM notifications WHERE id = :id AND ownerId = :ownerId LIMIT 1")
+    suspend fun getByIdForOwner(id: String, ownerId: String): NotificationEntity?
 
     @Query("SELECT * FROM notifications WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): NotificationEntity?
@@ -206,9 +291,7 @@ interface NotificationDao {
     @Query(
         """
         UPDATE notifications SET isRead = 1
-        WHERE id = :id AND (
-            businessId IN (SELECT id FROM businesses WHERE ownerId = :ownerId)
-        )
+        WHERE id = :id AND ownerId = :ownerId
         """
     )
     suspend fun markRead(id: String, ownerId: String): Int
@@ -216,8 +299,11 @@ interface NotificationDao {
 
 @Dao
 interface AuditEventDao {
-    @Query("SELECT * FROM audit_events ORDER BY timestamp DESC LIMIT 150")
-    fun observeRecentEvents(): Flow<List<AuditEventEntity>>
+    @Query("SELECT * FROM audit_events WHERE ownerId = :ownerId ORDER BY timestamp DESC LIMIT 150")
+    fun observeRecentEventsForOwner(ownerId: String): Flow<List<AuditEventEntity>>
+
+    @Query("SELECT COUNT(*) FROM audit_events WHERE businessId = :businessId AND ownerId = :ownerId")
+    suspend fun countForBusinessForOwner(businessId: String, ownerId: String): Int
 
     @Query("SELECT COUNT(*) FROM audit_events WHERE businessId = :businessId")
     suspend fun countForBusiness(businessId: String): Int
@@ -229,74 +315,57 @@ interface AuditEventDao {
 
 @Dao
 interface AutomationDao {
-    @Query("SELECT * FROM automation_rules ORDER BY createdAt DESC")
-    fun observeRules(): Flow<List<AutomationRuleEntity>>
+    @Query("SELECT * FROM automation_rules WHERE ownerId = :ownerId ORDER BY createdAt DESC")
+    fun observeRulesForOwner(ownerId: String): Flow<List<AutomationRuleEntity>>
 
-    @Query("SELECT * FROM automation_rules WHERE id = :id LIMIT 1")
-    suspend fun getRuleById(id: String): AutomationRuleEntity?
+    @Query("SELECT * FROM automation_rules WHERE id = :id AND ownerId = :ownerId LIMIT 1")
+    suspend fun getRuleByIdForOwner(id: String, ownerId: String): AutomationRuleEntity?
 
-    @Query("SELECT * FROM automation_logs ORDER BY timestamp DESC LIMIT 100")
-    fun observeLogs(): Flow<List<AutomationLogEntity>>
+    @Query("SELECT * FROM automation_logs WHERE ownerId = :ownerId ORDER BY timestamp DESC LIMIT 100")
+    fun observeLogsForOwner(ownerId: String): Flow<List<AutomationLogEntity>>
 
-    @Query("SELECT * FROM automation_logs WHERE idempotencyKey = :key LIMIT 1")
-    suspend fun findLogByIdempotencyKey(key: String): AutomationLogEntity?
+    @Query("SELECT * FROM automation_logs WHERE idempotencyKey = :key AND ownerId = :ownerId LIMIT 1")
+    suspend fun findLogByIdempotencyKeyForOwner(key: String, ownerId: String): AutomationLogEntity?
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun upsertRule(entity: AutomationRuleEntity)
 
-    @Query(
-        """
-        UPDATE automation_rules SET enabled = :enabled
-        WHERE id = :id AND (
-            businessId IN (SELECT id FROM businesses WHERE ownerId = :ownerId)
-        )
-        """
-    )
+    @Query("UPDATE automation_rules SET enabled = :enabled WHERE id = :id AND ownerId = :ownerId")
     suspend fun setEnabled(id: String, enabled: Boolean, ownerId: String): Int
 
-    @Query(
-        """
-        UPDATE automation_rules SET lastRunAt = :lastRunAt
-        WHERE id = :id AND (
-            businessId IN (SELECT id FROM businesses WHERE ownerId = :ownerId)
-        )
-        """
-    )
+    @Query("UPDATE automation_rules SET lastRunAt = :lastRunAt WHERE id = :id AND ownerId = :ownerId")
     suspend fun updateLastRun(id: String, lastRunAt: Long, ownerId: String): Int
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertLog(entity: AutomationLogEntity)
 
-    @Query(
-        """
-        DELETE FROM automation_rules
-        WHERE id = :id AND (
-            businessId IN (SELECT id FROM businesses WHERE ownerId = :ownerId)
-        )
-        """
-    )
+    @Query("DELETE FROM automation_rules WHERE id = :id AND ownerId = :ownerId")
     suspend fun deleteRule(id: String, ownerId: String): Int
+
 }
 
 @Dao
 interface ChannelConfigDao {
-    @Query("SELECT * FROM channel_configs")
-    fun observeConfigs(): Flow<List<ChannelConfigEntity>>
+    @Query("SELECT * FROM channel_configs WHERE ownerId = :ownerId ORDER BY channelName")
+    fun observeConfigsForOwner(ownerId: String): Flow<List<ChannelConfigEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsert(entity: ChannelConfigEntity)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(entity: ChannelConfigEntity)
+
+    @Query("UPDATE channel_configs SET configuredAccount = :account, connected = :connected, updatedAt = :updatedAt WHERE id = :id AND ownerId = :ownerId")
+    suspend fun updateForOwner(id: String, ownerId: String, account: String, connected: Boolean, updatedAt: Long): Int
 }
 
 @Dao
 interface AssistantMessageDao {
-    @Query("SELECT * FROM assistant_messages WHERE conversationKey = :conversationKey ORDER BY createdAt ASC")
-    fun observeConversation(conversationKey: String): Flow<List<AssistantMessageEntity>>
+    @Query("SELECT * FROM assistant_messages WHERE conversationKey = :conversationKey AND ownerId = :ownerId ORDER BY createdAt ASC")
+    fun observeConversationForOwner(conversationKey: String, ownerId: String): Flow<List<AssistantMessageEntity>>
 
-    @Query("SELECT * FROM assistant_messages WHERE id = :id LIMIT 1")
-    suspend fun getById(id: String): AssistantMessageEntity?
+    @Query("SELECT * FROM assistant_messages WHERE id = :id AND ownerId = :ownerId LIMIT 1")
+    suspend fun getByIdForOwner(id: String, ownerId: String): AssistantMessageEntity?
 
-    @Query("SELECT * FROM assistant_messages WHERE conversationKey = :conversationKey ORDER BY createdAt ASC")
-    suspend fun getByConversation(conversationKey: String): List<AssistantMessageEntity>
+    @Query("SELECT * FROM assistant_messages WHERE conversationKey = :conversationKey AND ownerId = :ownerId ORDER BY createdAt ASC")
+    suspend fun getByConversationForOwner(conversationKey: String, ownerId: String): List<AssistantMessageEntity>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: AssistantMessageEntity)
@@ -304,17 +373,20 @@ interface AssistantMessageDao {
     /**
      * Atomic guard against duplicate execution/replay of prepared assistant tool actions.
      */
-    @Query("UPDATE assistant_messages SET actionResolved = 1 WHERE id = :id AND actionResolved = 0")
-    suspend fun markActionResolvedIfUnresolved(id: String): Int
+    @Query("UPDATE assistant_messages SET actionResolved = 1 WHERE id = :id AND ownerId = :ownerId AND actionResolved = 0")
+    suspend fun markActionResolvedIfUnresolved(id: String, ownerId: String): Int
 
-    @Query("DELETE FROM assistant_messages WHERE conversationKey = :conversationKey")
-    suspend fun clearConversation(conversationKey: String)
+    @Query("DELETE FROM assistant_messages WHERE conversationKey = :conversationKey AND ownerId = :ownerId")
+    suspend fun clearConversationForOwner(conversationKey: String, ownerId: String)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM assistant_messages WHERE conversationKey = :conversationKey AND (ownerId IS NULL OR ownerId != :ownerId))")
+    suspend fun hasConversationOutsideOwner(conversationKey: String, ownerId: String): Boolean
 }
 
 @Dao
 interface LegacyQuarantineDao {
-    @Query("SELECT * FROM legacy_quarantine ORDER BY quarantinedAt DESC, sourceTable ASC")
-    fun observeAll(): Flow<List<LegacyQuarantineEntity>>
+    @Query("SELECT * FROM legacy_quarantine WHERE ownerId = :ownerId ORDER BY quarantinedAt DESC, sourceTable ASC")
+    fun observeForOwner(ownerId: String): Flow<List<LegacyQuarantineEntity>>
 
     @Query("SELECT * FROM legacy_quarantine WHERE sourceTable = :table ORDER BY quarantinedAt DESC")
     suspend fun getForTable(table: String): List<LegacyQuarantineEntity>

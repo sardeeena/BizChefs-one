@@ -106,7 +106,7 @@ class DatabaseScopeInvariantTest {
             }
 
             db.auditEventDao().insert(
-                AuditEventEntity("audit_valid", "owner_a", "OWNER", "business_a", "TEST_EVENT", "SUCCESS", "Immutable", 1)
+                AuditEventEntity("audit_valid", "owner_a", "OWNER", "business_a", "TEST_EVENT", "SUCCESS", "Immutable", 1, "owner_a")
             )
             assertSqlConstraint {
                 db.openHelper.writableDatabase.execSQL("UPDATE audit_events SET details = 'Tampered' WHERE id = 'audit_valid'")
@@ -319,7 +319,8 @@ class DatabaseScopeInvariantTest {
         status = "PENDING",
         priority = "MEDIUM",
         dueAt = 10_000,
-        createdAt = 1
+        createdAt = 1,
+        ownerId = if (businessId == "business_foreign") "owner_b" else "owner_a"
     )
 
     private fun approval(id: String, businessId: String?, agentId: String) = ApprovalRequestEntity(
@@ -355,7 +356,8 @@ class DatabaseScopeInvariantTest {
         payloadHash = null,
         approvalId = null,
         actionResolved = false,
-        createdAt = 1
+        createdAt = 1,
+        ownerId = if (businessId == "business_foreign") "owner_b" else "owner_a"
     )
 
     private fun rule(id: String, businessId: String?) = AutomationRuleEntity(
@@ -369,7 +371,8 @@ class DatabaseScopeInvariantTest {
         enabled = true,
         maxRetries = 0,
         lastRunAt = null,
-        createdAt = 1
+        createdAt = 1,
+        ownerId = if (businessId == "business_foreign") "owner_b" else "owner_a"
     )
 
     private fun log(id: String, ruleId: String, businessId: String?, key: String) = AutomationLogEntity(
@@ -382,7 +385,8 @@ class DatabaseScopeInvariantTest {
         attemptCount = 1,
         succeeded = true,
         message = "Test",
-        timestamp = 1
+        timestamp = 1,
+        ownerId = if (businessId == "business_foreign") "owner_b" else "owner_a"
     )
 
     private suspend fun assertSqlConstraint(block: suspend () -> Unit) {

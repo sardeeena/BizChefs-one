@@ -24,7 +24,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AssistantMessageEntity::class,
         LegacyQuarantineEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class BizChefsDatabase : RoomDatabase() {
@@ -397,6 +397,12 @@ abstract class BizChefsDatabase : RoomDatabase() {
                 END
                 """.trimIndent(),
                 """
+                DROP TRIGGER IF EXISTS trg_automation_logs_idempotency_insert
+                """.trimIndent(),
+                """
+                DROP TRIGGER IF EXISTS trg_automation_logs_idempotency_update
+                """.trimIndent(),
+                """
                 CREATE TRIGGER IF NOT EXISTS trg_automation_logs_idempotency_insert
                 BEFORE INSERT ON automation_logs
                 FOR EACH ROW
@@ -404,26 +410,176 @@ abstract class BizChefsDatabase : RoomDatabase() {
                   OR EXISTS (
                     SELECT 1 FROM automation_logs
                     WHERE idempotencyKey = NEW.idempotencyKey
+                      AND ownerId = NEW.ownerId
                   )
                 BEGIN
-                    SELECT RAISE(ABORT, 'Automation idempotency key must be nonblank and unique');
+                    SELECT RAISE(ABORT, 'Automation idempotency key must be nonblank and unique within its owner');
                 END
                 """.trimIndent(),
                 """
                 CREATE TRIGGER IF NOT EXISTS trg_automation_logs_idempotency_update
-                BEFORE UPDATE OF idempotencyKey ON automation_logs
+                BEFORE UPDATE OF idempotencyKey, ownerId ON automation_logs
                 FOR EACH ROW
                 WHEN TRIM(NEW.idempotencyKey) = ''
                   OR EXISTS (
                     SELECT 1 FROM automation_logs
-                    WHERE idempotencyKey = NEW.idempotencyKey AND id != OLD.id
+                    WHERE idempotencyKey = NEW.idempotencyKey
+                      AND ownerId = NEW.ownerId
+                      AND id != OLD.id
                   )
                 BEGIN
-                    SELECT RAISE(ABORT, 'Automation idempotency key must be nonblank and unique');
+                    SELECT RAISE(ABORT, 'Automation idempotency key must be nonblank and unique within its owner');
                 END
                 """.trimIndent()
             )
             triggers.forEach(db::execSQL)
+            val ownerAttributionTriggers = listOf(
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_business_tasks_owner_guard_insert
+                BEFORE INSERT ON business_tasks
+                FOR EACH ROW
+                WHEN NEW.ownerId IS NULL OR NOT EXISTS (SELECT 1 FROM owner_workspaces WHERE ownerId = NEW.ownerId) OR (NEW.businessId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM businesses b WHERE b.id = NEW.businessId AND b.ownerId = NEW.ownerId)) OR (NEW.assignedAgentId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ai_agents a WHERE a.id = NEW.assignedAgentId AND a.ownerId = NEW.ownerId AND (a.businessId IS NULL OR a.businessId = NEW.businessId)))
+                BEGIN
+                    SELECT RAISE(ABORT, 'business_tasks owner attribution is missing or inconsistent');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_business_tasks_owner_guard_update
+                BEFORE UPDATE OF ownerId, businessId, assignedAgentId ON business_tasks
+                FOR EACH ROW
+                WHEN NEW.ownerId IS NOT OLD.ownerId OR (NEW.ownerId IS NULL OR NOT EXISTS (SELECT 1 FROM owner_workspaces WHERE ownerId = NEW.ownerId) OR (NEW.businessId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM businesses b WHERE b.id = NEW.businessId AND b.ownerId = NEW.ownerId)) OR (NEW.assignedAgentId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ai_agents a WHERE a.id = NEW.assignedAgentId AND a.ownerId = NEW.ownerId AND (a.businessId IS NULL OR a.businessId = NEW.businessId))))
+                BEGIN
+                    SELECT RAISE(ABORT, 'business_tasks ownership is immutable');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_notifications_owner_guard_insert
+                BEFORE INSERT ON notifications
+                FOR EACH ROW
+                WHEN NEW.ownerId IS NULL OR NOT EXISTS (SELECT 1 FROM owner_workspaces WHERE ownerId = NEW.ownerId) OR (NEW.businessId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM businesses b WHERE b.id = NEW.businessId AND b.ownerId = NEW.ownerId))
+                BEGIN
+                    SELECT RAISE(ABORT, 'notifications owner attribution is missing or inconsistent');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_notifications_owner_guard_update
+                BEFORE UPDATE OF ownerId, businessId ON notifications
+                FOR EACH ROW
+                WHEN NEW.ownerId IS NOT OLD.ownerId OR (NEW.ownerId IS NULL OR NOT EXISTS (SELECT 1 FROM owner_workspaces WHERE ownerId = NEW.ownerId) OR (NEW.businessId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM businesses b WHERE b.id = NEW.businessId AND b.ownerId = NEW.ownerId)))
+                BEGIN
+                    SELECT RAISE(ABORT, 'notifications ownership is immutable');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_audit_events_owner_guard_insert
+                BEFORE INSERT ON audit_events
+                FOR EACH ROW
+                WHEN NEW.ownerId IS NULL OR NOT EXISTS (SELECT 1 FROM owner_workspaces WHERE ownerId = NEW.ownerId) OR (NEW.businessId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM businesses b WHERE b.id = NEW.businessId AND b.ownerId = NEW.ownerId)) OR (NEW.actorRole = 'OWNER' AND NEW.actorId != NEW.ownerId) OR (NEW.actorRole = 'OPERATOR' AND NOT EXISTS (SELECT 1 FROM ai_agents a WHERE a.id = NEW.actorId AND a.ownerId = NEW.ownerId AND (a.businessId IS NULL OR a.businessId = NEW.businessId)))
+                BEGIN
+                    SELECT RAISE(ABORT, 'audit_events owner attribution is missing or inconsistent');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_audit_events_owner_guard_update
+                BEFORE UPDATE OF ownerId, actorId, actorRole, businessId ON audit_events
+                FOR EACH ROW
+                WHEN NEW.ownerId IS NOT OLD.ownerId OR (NEW.ownerId IS NULL OR NOT EXISTS (SELECT 1 FROM owner_workspaces WHERE ownerId = NEW.ownerId) OR (NEW.businessId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM businesses b WHERE b.id = NEW.businessId AND b.ownerId = NEW.ownerId)) OR (NEW.actorRole = 'OWNER' AND NEW.actorId != NEW.ownerId) OR (NEW.actorRole = 'OPERATOR' AND NOT EXISTS (SELECT 1 FROM ai_agents a WHERE a.id = NEW.actorId AND a.ownerId = NEW.ownerId AND (a.businessId IS NULL OR a.businessId = NEW.businessId))))
+                BEGIN
+                    SELECT RAISE(ABORT, 'audit_events ownership is immutable');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_automation_rules_owner_guard_insert
+                BEFORE INSERT ON automation_rules
+                FOR EACH ROW
+                WHEN NEW.ownerId IS NULL OR NOT EXISTS (SELECT 1 FROM owner_workspaces WHERE ownerId = NEW.ownerId) OR (NEW.businessId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM businesses b WHERE b.id = NEW.businessId AND b.ownerId = NEW.ownerId))
+                BEGIN
+                    SELECT RAISE(ABORT, 'automation_rules owner attribution is missing or inconsistent');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_automation_rules_owner_guard_update
+                BEFORE UPDATE OF ownerId, businessId ON automation_rules
+                FOR EACH ROW
+                WHEN NEW.ownerId IS NOT OLD.ownerId OR (NEW.ownerId IS NULL OR NOT EXISTS (SELECT 1 FROM owner_workspaces WHERE ownerId = NEW.ownerId) OR (NEW.businessId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM businesses b WHERE b.id = NEW.businessId AND b.ownerId = NEW.ownerId)))
+                BEGIN
+                    SELECT RAISE(ABORT, 'automation_rules ownership is immutable');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_automation_logs_owner_guard_insert
+                BEFORE INSERT ON automation_logs
+                FOR EACH ROW
+                WHEN NEW.ownerId IS NULL OR NOT EXISTS (SELECT 1 FROM owner_workspaces WHERE ownerId = NEW.ownerId) OR NOT EXISTS (SELECT 1 FROM automation_rules r WHERE r.id = NEW.ruleId AND r.ownerId = NEW.ownerId AND r.businessId IS NEW.businessId) OR (NEW.businessId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM businesses b WHERE b.id = NEW.businessId AND b.ownerId = NEW.ownerId))
+                BEGIN
+                    SELECT RAISE(ABORT, 'automation_logs owner attribution is missing or inconsistent');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_automation_logs_owner_guard_update
+                BEFORE UPDATE OF ownerId, ruleId, businessId ON automation_logs
+                FOR EACH ROW
+                WHEN NEW.ownerId IS NOT OLD.ownerId OR (NEW.ownerId IS NULL OR NOT EXISTS (SELECT 1 FROM owner_workspaces WHERE ownerId = NEW.ownerId) OR NOT EXISTS (SELECT 1 FROM automation_rules r WHERE r.id = NEW.ruleId AND r.ownerId = NEW.ownerId AND r.businessId IS NEW.businessId) OR (NEW.businessId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM businesses b WHERE b.id = NEW.businessId AND b.ownerId = NEW.ownerId)))
+                BEGIN
+                    SELECT RAISE(ABORT, 'automation_logs ownership is immutable');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_assistant_messages_owner_guard_insert
+                BEFORE INSERT ON assistant_messages
+                FOR EACH ROW
+                WHEN NEW.ownerId IS NULL OR NOT EXISTS (SELECT 1 FROM owner_workspaces WHERE ownerId = NEW.ownerId) OR (NEW.agentId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ai_agents a WHERE a.id = NEW.agentId AND a.ownerId = NEW.ownerId AND (a.businessId IS NULL OR a.businessId = NEW.businessId))) OR (NEW.businessId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM businesses b WHERE b.id = NEW.businessId AND b.ownerId = NEW.ownerId))
+                BEGIN
+                    SELECT RAISE(ABORT, 'assistant_messages owner attribution is missing or inconsistent');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_assistant_messages_owner_guard_update
+                BEFORE UPDATE OF ownerId, agentId, businessId ON assistant_messages
+                FOR EACH ROW
+                WHEN NEW.ownerId IS NOT OLD.ownerId OR (NEW.ownerId IS NULL OR NOT EXISTS (SELECT 1 FROM owner_workspaces WHERE ownerId = NEW.ownerId) OR (NEW.agentId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ai_agents a WHERE a.id = NEW.agentId AND a.ownerId = NEW.ownerId AND (a.businessId IS NULL OR a.businessId = NEW.businessId))) OR (NEW.businessId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM businesses b WHERE b.id = NEW.businessId AND b.ownerId = NEW.ownerId)))
+                BEGIN
+                    SELECT RAISE(ABORT, 'assistant_messages ownership is immutable');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_channel_configs_owner_guard_insert
+                BEFORE INSERT ON channel_configs
+                FOR EACH ROW
+                WHEN NEW.ownerId IS NULL OR NOT EXISTS (SELECT 1 FROM owner_workspaces WHERE ownerId = NEW.ownerId)
+                BEGIN
+                    SELECT RAISE(ABORT, 'channel_configs owner attribution is missing or inconsistent');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_channel_configs_owner_guard_update
+                BEFORE UPDATE OF ownerId, channelName ON channel_configs
+                FOR EACH ROW
+                WHEN NEW.ownerId IS NOT OLD.ownerId OR (NEW.ownerId IS NULL OR NOT EXISTS (SELECT 1 FROM owner_workspaces WHERE ownerId = NEW.ownerId))
+                BEGIN
+                    SELECT RAISE(ABORT, 'channel_configs ownership is immutable');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_legacy_quarantine_owner_guard_insert
+                BEFORE INSERT ON legacy_quarantine
+                FOR EACH ROW
+                WHEN NEW.ownerId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM owner_workspaces WHERE ownerId = NEW.ownerId)
+                BEGIN
+                    SELECT RAISE(ABORT, 'Quarantine owner must reference an existing owner');
+                END
+                """.trimIndent(),
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_legacy_quarantine_owner_immutable
+                BEFORE UPDATE OF ownerId ON legacy_quarantine
+                FOR EACH ROW
+                WHEN NEW.ownerId IS NOT OLD.ownerId
+                BEGIN
+                    SELECT RAISE(ABORT, 'Quarantine ownership is immutable');
+                END
+                """.trimIndent()
+            )
+            ownerAttributionTriggers.forEach(db::execSQL)
         }
 
         @Volatile
@@ -1255,6 +1411,323 @@ abstract class BizChefsDatabase : RoomDatabase() {
             }
         }
 
+
+        /**
+         * Adds explicit, nullable owner attribution to legacy owner-scoped records.
+         *
+         * This first v4 migration is intentionally conservative: it backfills only where
+         * existing relational data proves ownership. Ambiguous/personal legacy rows remain
+         * NULL and must remain inaccessible until a later reviewed reconciliation.
+         * No rows are deleted and no historical values are rewritten.
+         */
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val tables = listOf(
+                    "business_tasks",
+                    "notifications",
+                    "audit_events",
+                    "automation_rules",
+                    "automation_logs",
+                    "assistant_messages",
+                    "legacy_quarantine"
+                )
+                tables.forEach { table ->
+                    db.execSQL("ALTER TABLE `$table` ADD COLUMN `ownerId` TEXT")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_${table}_ownerId` ON `$table` (`ownerId`)")
+                }
+
+                // Rebuild globally keyed v3 channel configs. Legacy rows receive stable IDs
+                // but remain unattributed (NULL ownerId) and are never adopted by an owner.
+                db.execSQL("""
+                    CREATE TABLE `channel_configs_new` (
+                        `id` TEXT NOT NULL,
+                        `ownerId` TEXT,
+                        `channelName` TEXT NOT NULL,
+                        `configuredAccount` TEXT NOT NULL,
+                        `connected` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                """.trimIndent())
+                db.execSQL("""
+                    INSERT INTO `channel_configs_new`
+                        (`id`, `ownerId`, `channelName`, `configuredAccount`, `connected`, `updatedAt`)
+                    SELECT 'legacy_channel_' || lower(hex(`channelName`)), NULL, `channelName`,
+                           `configuredAccount`, `connected`, `updatedAt`
+                    FROM `channel_configs`
+                """.trimIndent())
+                db.execSQL("DROP TABLE `channel_configs`")
+                db.execSQL("ALTER TABLE `channel_configs_new` RENAME TO `channel_configs`")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_channel_configs_ownerId` ON `channel_configs` (`ownerId`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_channel_configs_ownerId_channelName` ON `channel_configs` (`ownerId`, `channelName`)")
+                db.execSQL("DROP INDEX IF EXISTS `index_automation_logs_idempotencyKey`")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_automation_logs_ownerId_idempotencyKey` ON `automation_logs` (`ownerId`, `idempotencyKey`)")
+
+                // Preserve full source snapshots when present parents disagree. These
+                // records remain ownerless and are never exposed to an unlocked owner.
+                db.execSQL("""
+                    INSERT OR IGNORE INTO legacy_quarantine
+                        (id, sourceTable, sourceRowId, missingParentTable, missingParentId,
+                         resolution, reason, rawRowPayload, quarantinedAt, ownerId)
+                    SELECT 'v4_owner_conflict_task_' || t.id, 'business_tasks', t.id,
+                           'owner_attribution', COALESCE(t.assignedAgentId, t.businessId),
+                           'QUARANTINED', 'Business and assigned-agent ownership/scope conflict',
+                           'id=' || t.id || ';businessId=' || COALESCE(t.businessId, '<null>') ||
+                           ';assignedAgentId=' || COALESCE(t.assignedAgentId, '<null>') ||
+                           ';title=' || t.title || ';notes=' || t.notes || ';status=' || t.status ||
+                           ';priority=' || t.priority || ';dueAt=' || t.dueAt || ';createdAt=' || t.createdAt,
+                           t.createdAt, NULL
+                    FROM business_tasks t
+                    JOIN businesses b ON b.id = t.businessId
+                    JOIN ai_agents a ON a.id = t.assignedAgentId
+                    WHERE b.ownerId != a.ownerId
+                       OR (a.businessId IS NOT NULL AND a.businessId != t.businessId)
+                """.trimIndent())
+                db.execSQL("""
+                    INSERT OR IGNORE INTO legacy_quarantine
+                        (id, sourceTable, sourceRowId, missingParentTable, missingParentId,
+                         resolution, reason, rawRowPayload, quarantinedAt, ownerId)
+                    SELECT 'v4_owner_conflict_audit_' || e.id, 'audit_events', e.id,
+                           'owner_attribution', e.actorId, 'QUARANTINED',
+                           'Audit business and known actor ownership conflict',
+                           'id=' || e.id || ';actorId=' || e.actorId || ';actorRole=' || e.actorRole ||
+                           ';businessId=' || COALESCE(e.businessId, '<null>') || ';action=' || e.action ||
+                           ';outcome=' || e.outcome || ';details=' || e.details || ';timestamp=' || e.timestamp,
+                           e.timestamp, NULL
+                    FROM audit_events e
+                    JOIN businesses b ON b.id = e.businessId
+                    WHERE (e.actorRole = 'OWNER'
+                           AND e.actorId IN (SELECT ownerId FROM owner_workspaces)
+                           AND e.actorId != b.ownerId)
+                       OR (e.actorRole = 'OPERATOR'
+                           AND e.actorId IN (SELECT id FROM ai_agents)
+                           AND (
+                               (SELECT ownerId FROM ai_agents WHERE id = e.actorId) != b.ownerId
+                               OR ((SELECT businessId FROM ai_agents WHERE id = e.actorId) IS NOT NULL
+                                   AND (SELECT businessId FROM ai_agents WHERE id = e.actorId) != e.businessId)
+                           ))
+                """.trimIndent())
+                db.execSQL("""
+                    INSERT OR IGNORE INTO legacy_quarantine
+                        (id, sourceTable, sourceRowId, missingParentTable, missingParentId,
+                         resolution, reason, rawRowPayload, quarantinedAt, ownerId)
+                    SELECT 'v4_owner_conflict_log_' || l.id, 'automation_logs', l.id,
+                           'owner_attribution', l.ruleId, 'QUARANTINED',
+                           'Automation log and referenced rule business/owner scope conflict',
+                           'id=' || l.id || ';ruleId=' || l.ruleId || ';ruleName=' || l.ruleName ||
+                           ';businessId=' || COALESCE(l.businessId, '<null>') ||
+                           ';idempotencyKey=' || l.idempotencyKey || ';outcome=' || l.outcome ||
+                           ';attemptCount=' || l.attemptCount || ';succeeded=' || l.succeeded ||
+                           ';message=' || l.message || ';timestamp=' || l.timestamp,
+                           l.timestamp, NULL
+                    FROM automation_logs l
+                    JOIN automation_rules r ON r.id = l.ruleId
+                    LEFT JOIN businesses b ON b.id = r.businessId
+                    WHERE r.businessId IS NOT l.businessId
+                       OR (r.businessId IS NOT NULL AND (b.ownerId IS NULL OR r.ownerId != b.ownerId))
+                """.trimIndent())
+                db.execSQL("""
+                    INSERT OR IGNORE INTO legacy_quarantine
+                        (id, sourceTable, sourceRowId, missingParentTable, missingParentId,
+                         resolution, reason, rawRowPayload, quarantinedAt, ownerId)
+                    SELECT 'v4_owner_conflict_message_' || m.id, 'assistant_messages', m.id,
+                           'owner_attribution', COALESCE(m.agentId, m.businessId), 'QUARANTINED',
+                           'Assistant message agent and business ownership/scope conflict',
+                           'id=' || m.id || ';conversationKey=' || m.conversationKey ||
+                           ';sender=' || m.sender || ';agentId=' || COALESCE(m.agentId, '<null>') ||
+                           ';agentName=' || m.agentName || ';businessId=' || COALESCE(m.businessId, '<null>') ||
+                           ';text=' || m.text || ';kind=' || m.kind ||
+                           ';actionId=' || COALESCE(m.actionId, '<null>') ||
+                           ';proposedToolName=' || COALESCE(m.proposedToolName, '<null>') ||
+                           ';proposedToolPayload=' || COALESCE(m.proposedToolPayload, '<null>') ||
+                           ';payloadHash=' || COALESCE(m.payloadHash, '<null>') ||
+                           ';approvalId=' || COALESCE(m.approvalId, '<null>') ||
+                           ';actionResolved=' || m.actionResolved || ';createdAt=' || m.createdAt,
+                           m.createdAt, NULL
+                    FROM assistant_messages m
+                    JOIN ai_agents a ON a.id = m.agentId
+                    JOIN businesses b ON b.id = m.businessId
+                    WHERE a.ownerId != b.ownerId
+                       OR (a.businessId IS NOT NULL AND a.businessId != m.businessId)
+                """.trimIndent())
+
+                db.execSQL("""
+                    INSERT OR IGNORE INTO legacy_quarantine
+                        (id, sourceTable, sourceRowId, missingParentTable, missingParentId,
+                         resolution, reason, rawRowPayload, quarantinedAt, ownerId)
+                    SELECT 'v4_owner_conflict_personal_task_' || t.id, 'business_tasks', t.id,
+                           'owner_attribution', a.id, 'QUARANTINED',
+                           'Personal task references a business-scoped agent without its business',
+                           'id=' || t.id || ';businessId=<null>;assignedAgentId=' || a.id ||
+                           ';title=' || t.title || ';notes=' || t.notes || ';status=' || t.status ||
+                           ';priority=' || t.priority || ';dueAt=' || t.dueAt || ';createdAt=' || t.createdAt,
+                           t.createdAt, NULL
+                    FROM business_tasks t
+                    JOIN ai_agents a ON a.id = t.assignedAgentId
+                    WHERE t.businessId IS NULL AND a.businessId IS NOT NULL
+                """.trimIndent())
+                db.execSQL("""
+                    INSERT OR IGNORE INTO legacy_quarantine
+                        (id, sourceTable, sourceRowId, missingParentTable, missingParentId,
+                         resolution, reason, rawRowPayload, quarantinedAt, ownerId)
+                    SELECT 'v4_owner_conflict_personal_message_' || m.id, 'assistant_messages', m.id,
+                           'owner_attribution', a.id, 'QUARANTINED',
+                           'Personal assistant message references a business-scoped agent without its business',
+                           'id=' || m.id || ';conversationKey=' || m.conversationKey ||
+                           ';sender=' || m.sender || ';agentId=' || a.id ||
+                           ';agentName=' || m.agentName || ';businessId=<null>;text=' || m.text ||
+                           ';kind=' || m.kind || ';actionId=' || COALESCE(m.actionId, '<null>') ||
+                           ';proposedToolName=' || COALESCE(m.proposedToolName, '<null>') ||
+                           ';proposedToolPayload=' || COALESCE(m.proposedToolPayload, '<null>') ||
+                           ';payloadHash=' || COALESCE(m.payloadHash, '<null>') ||
+                           ';approvalId=' || COALESCE(m.approvalId, '<null>') ||
+                           ';actionResolved=' || m.actionResolved || ';createdAt=' || m.createdAt,
+                           m.createdAt, NULL
+                    FROM assistant_messages m
+                    JOIN ai_agents a ON a.id = m.agentId
+                    WHERE m.businessId IS NULL AND a.businessId IS NOT NULL
+                """.trimIndent())
+                // Tasks: attribute only when all available parent relationships agree.
+                db.execSQL("""
+                    UPDATE business_tasks
+                    SET ownerId = (
+                        SELECT CASE
+                            WHEN b.ownerId IS NOT NULL AND a.ownerId IS NOT NULL AND b.ownerId = a.ownerId AND (a.businessId IS NULL OR a.businessId = b.id) THEN b.ownerId
+                            WHEN b.ownerId IS NOT NULL AND assignedAgentId IS NULL THEN b.ownerId
+                            WHEN b.ownerId IS NULL AND a.ownerId IS NOT NULL AND businessId IS NULL THEN a.ownerId
+                            ELSE NULL
+                        END
+                        FROM businesses b
+                        LEFT JOIN ai_agents a ON a.id = business_tasks.assignedAgentId
+                        WHERE b.id = business_tasks.businessId
+                    )
+                    WHERE businessId IS NOT NULL
+                """.trimIndent())
+                db.execSQL("""
+                    UPDATE business_tasks
+                    SET ownerId = (
+                        SELECT a.ownerId FROM ai_agents a
+                        WHERE a.id = business_tasks.assignedAgentId
+                          AND a.businessId IS NULL
+                    )
+                    WHERE businessId IS NULL AND assignedAgentId IS NOT NULL
+                """.trimIndent())
+
+                // Notifications and rules: only an extant business proves ownership.
+                db.execSQL("""
+                    UPDATE notifications SET ownerId = (
+                        SELECT ownerId FROM businesses WHERE id = notifications.businessId
+                    ) WHERE businessId IS NOT NULL
+                """.trimIndent())
+                db.execSQL("""
+                    UPDATE automation_rules SET ownerId = (
+                        SELECT ownerId FROM businesses WHERE id = automation_rules.businessId
+                    ) WHERE businessId IS NOT NULL
+                """.trimIndent())
+
+                // Audit events: business and actor must agree when both can be resolved.
+                db.execSQL("""
+                    UPDATE audit_events
+                    SET ownerId = CASE
+                        WHEN actorRole = 'OWNER' THEN (
+                            SELECT w.ownerId FROM owner_workspaces w
+                            WHERE w.ownerId = audit_events.actorId
+                              AND (audit_events.businessId IS NULL OR EXISTS (
+                                  SELECT 1 FROM businesses b
+                                  WHERE b.id = audit_events.businessId AND b.ownerId = w.ownerId
+                              ))
+                        )
+                        WHEN actorRole = 'OPERATOR' THEN (
+                            SELECT a.ownerId FROM ai_agents a
+                            WHERE a.id = audit_events.actorId
+                              AND (
+                                  (a.businessId IS NULL AND audit_events.businessId IS NULL)
+                                  OR (audit_events.businessId IS NOT NULL AND EXISTS (
+                                      SELECT 1 FROM businesses b
+                                      WHERE b.id = audit_events.businessId
+                                        AND b.ownerId = a.ownerId
+                                        AND (a.businessId IS NULL OR a.businessId = b.id)
+                                  ))
+                              )
+                        )
+                        ELSE NULL
+                    END
+                    WHERE actorRole IN ('OWNER', 'OPERATOR')
+                """.trimIndent())
+
+                db.execSQL("""
+                    INSERT OR IGNORE INTO legacy_quarantine
+                        (id, sourceTable, sourceRowId, missingParentTable, missingParentId,
+                         resolution, reason, rawRowPayload, quarantinedAt, ownerId)
+                    SELECT 'v4_owner_conflict_audit_missing_business_' || e.id,
+                           'audit_events', e.id, 'owner_attribution', a.businessId,
+                           'QUARANTINED',
+                           'Business-scoped operator audit event has no matching business relation',
+                           'id=' || e.id || ';actorId=' || e.actorId || ';actorRole=' || e.actorRole ||
+                           ';businessId=<null>;action=' || e.action || ';outcome=' || e.outcome ||
+                           ';details=' || e.details || ';timestamp=' || e.timestamp,
+                           e.timestamp, NULL
+                    FROM audit_events e
+                    JOIN ai_agents a ON a.id = e.actorId
+                    WHERE e.actorRole = 'OPERATOR'
+                      AND e.businessId IS NULL
+                      AND a.businessId IS NOT NULL
+                """.trimIndent())
+
+                // Automation logs inherit ownership only when rule/business IDs agree.
+                db.execSQL("""
+                    UPDATE automation_logs
+                    SET ownerId = (
+                        SELECT CASE
+                            WHEN r.businessId IS NOT NULL
+                                 AND r.businessId = automation_logs.businessId
+                                 AND r.ownerId = b.ownerId THEN r.ownerId
+                            WHEN r.businessId IS NULL
+                                 AND automation_logs.businessId IS NULL THEN r.ownerId
+                            ELSE NULL
+                        END
+                        FROM automation_rules r
+                        LEFT JOIN businesses b ON b.id = r.businessId
+                        WHERE r.id = automation_logs.ruleId
+                    )
+                    WHERE ruleId IN (SELECT id FROM automation_rules)
+                """.trimIndent())
+
+                // Assistant messages: all present agent/business parents must agree.
+                db.execSQL("""
+                    UPDATE assistant_messages
+                    SET ownerId = CASE
+                        WHEN agentId IS NOT NULL AND businessId IS NOT NULL THEN (
+                            SELECT a.ownerId FROM ai_agents a
+                            JOIN businesses b ON b.id = assistant_messages.businessId
+                            WHERE a.id = assistant_messages.agentId
+                              AND a.ownerId = b.ownerId
+                              AND (a.businessId IS NULL OR a.businessId = b.id)
+                        )
+                        WHEN agentId IS NOT NULL AND businessId IS NULL THEN (
+                            SELECT a.ownerId FROM ai_agents a
+                            WHERE a.id = assistant_messages.agentId AND a.businessId IS NULL
+                        )
+                        WHEN agentId IS NULL AND businessId IS NOT NULL THEN (
+                            SELECT b.ownerId FROM businesses b WHERE b.id = assistant_messages.businessId
+                        )
+                        ELSE NULL
+                    END
+                    WHERE agentId IS NOT NULL OR businessId IS NOT NULL
+                """.trimIndent())
+
+                // Quarantine ownership is intentionally not inferred from free-form payload.
+                db.query("PRAGMA foreign_key_check").use { cursor ->
+                    check(!cursor.moveToFirst()) { "Foreign key integrity check failed during migration 3 -> 4." }
+                }
+                db.query("PRAGMA integrity_check").use { cursor ->
+                    check(cursor.moveToFirst() && cursor.getString(0).equals("ok", ignoreCase = true)) {
+                        "SQLite integrity_check failed during migration 3 -> 4."
+                    }
+                }
+            }
+        }
+
         fun getInstance(context: Context): BizChefsDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -1262,7 +1735,7 @@ abstract class BizChefsDatabase : RoomDatabase() {
                     BizChefsDatabase::class.java,
                     "bizchefs_one_vault.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .addCallback(INTEGRITY_CALLBACK)
                     .build()
                     .also { INSTANCE = it }
