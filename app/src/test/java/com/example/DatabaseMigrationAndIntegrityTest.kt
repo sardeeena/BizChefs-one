@@ -486,6 +486,7 @@ class DatabaseMigrationAndIntegrityTest {
         legacy.execSQL("INSERT INTO business_tasks VALUES ('task_conflict', 'biz_v3', 'agent_v3b', 'Conflicting task', '', 'PENDING', 'LOW', 2, 1)")
         legacy.execSQL("INSERT INTO assistant_messages VALUES ('message_conflict', 'biz_biz_v3_agent_v3b', 'AI', 'agent_v3b', 'Other Operator', 'biz_v3', 'conflicting message', 'ANSWER', NULL, NULL, NULL, NULL, NULL, 0, 1)")
         legacy.execSQL("INSERT INTO automation_logs VALUES ('log_conflict', 'rule_v3', 'Rule', 'biz_v3b', 'idem_conflict', 'FAILED', 1, 0, 'conflicting log', 1)")
+        legacy.execSQL("INSERT INTO audit_events VALUES ('audit_missing_business', 'agent_v3b', 'OPERATOR', NULL, 'LEGACY_ACTION', 'SUCCESS', 'missing business scope', 2)")
         legacy.close()
 
         val migrated = Room.databaseBuilder(context, BizChefsDatabase::class.java, dbName)
@@ -517,11 +518,12 @@ class DatabaseMigrationAndIntegrityTest {
             assertThrowsFkConstraint {
                 db.execSQL("INSERT INTO notifications(id, businessId, title, body, severity, isRead, createdAt, ownerId) VALUES ('bad_owner', 'biz_v3', 'Bad', '', 'INFO', 0, 2, 'owner_missing')")
             }
-            listOf("task_conflict", "message_conflict", "log_conflict").forEach { rowId ->
+            listOf("task_conflict", "message_conflict", "log_conflict", "audit_missing_business").forEach { rowId ->
                 val table = when (rowId) {
                     "task_conflict" -> "business_tasks"
                     "message_conflict" -> "assistant_messages"
-                    else -> "automation_logs"
+                    "log_conflict" -> "automation_logs"
+                    else -> "audit_events"
                 }
                 db.query("SELECT ownerId FROM `$table` WHERE id = ?", arrayOf(rowId)).use { cursor ->
                     assertTrue(cursor.moveToFirst())
