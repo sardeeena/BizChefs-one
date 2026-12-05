@@ -1957,6 +1957,9 @@ class BizChefsRepository(
         outcome: String,
         details: String
     ) {
+        // Pre-owner unlock failures cannot be attributed to an owner workspace; retain no
+        // unowned audit row rather than making it visible to whichever owner unlocks later.
+        val ownerId = vault.sessionFlow.first().ownerId.takeIf { it.isNotBlank() } ?: return
         db.auditEventDao().insert(
             AuditEvent(
                 id = "aud_${UUID.randomUUID().toString().take(8)}",
@@ -1967,7 +1970,7 @@ class BizChefsRepository(
                 outcome = outcome.take(32),
                 details = AuthorizationGuard.scrubForAudit(details),
                 timestamp = System.currentTimeMillis()
-            ).toEntity(session.ownerId)
+            ).toEntity(ownerId)
         )
     }
 
