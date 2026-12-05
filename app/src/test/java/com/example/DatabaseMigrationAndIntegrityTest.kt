@@ -489,11 +489,11 @@ class DatabaseMigrationAndIntegrityTest {
             sdb.execSQL("INSERT INTO owner_workspaces VALUES ('own_1', 'Owner', 1, 1)")
             sdb.execSQL("INSERT INTO businesses VALUES ('biz_1', 'own_1', 'Co', 'Tech', 'USD', '', 1, 1)")
             sdb.execSQL("INSERT INTO ai_agents VALUES ('ag_1', 'own_1', 'biz_1', 'Agent 1', 'OPERATIONS_MANAGER', '', 'CREATE_TASKS', 1, 'ACTIVE', NULL, 1)")
-            sdb.execSQL("INSERT INTO business_tasks VALUES ('tsk_1', 'biz_1', 'ag_1', 'Task', '', 'PENDING', 'LOW', 2, 1)")
-            sdb.execSQL("INSERT INTO notifications VALUES ('ntf_1', 'biz_1', 'Ntf', 'Body', 'INFO', 0, 1)")
-            sdb.execSQL("INSERT INTO assistant_messages VALUES ('msg_1', 'k', 'AI', 'ag_1', 'Agent 1', 'biz_1', 'Hi', 'ANSWER', NULL, NULL, NULL, NULL, NULL, 0, 1)")
-            sdb.execSQL("INSERT INTO automation_rules VALUES ('rule_1', 'biz_1', 'Rule', 'MANUAL_DISPATCH', '', 'NOTIFY_OWNER', 0, 1, 2, NULL, 1)")
-            sdb.execSQL("INSERT INTO automation_logs VALUES ('alog_1', 'rule_1', 'Rule', 'biz_1', 'idem_1', 'EXECUTED', 1, 1, 'Done', 1)")
+            sdb.execSQL("INSERT INTO business_tasks(id, businessId, assignedAgentId, title, notes, status, priority, dueAt, createdAt) VALUES ('tsk_1', 'biz_1', 'ag_1', 'Task', '', 'PENDING', 'LOW', 2, 1)")
+            sdb.execSQL("INSERT INTO notifications(id, businessId, title, body, severity, isRead, createdAt) VALUES ('ntf_1', 'biz_1', 'Ntf', 'Body', 'INFO', 0, 1)")
+            sdb.execSQL("INSERT INTO assistant_messages(id, conversationKey, sender, agentId, agentName, businessId, text, kind, actionId, proposedToolName, proposedToolPayload, payloadHash, approvalId, actionResolved, createdAt) VALUES ('msg_1', 'k', 'AI', 'ag_1', 'Agent 1', 'biz_1', 'Hi', 'ANSWER', NULL, NULL, NULL, NULL, NULL, 0, 1)")
+            sdb.execSQL("INSERT INTO automation_rules(id, businessId, name, trigger, conditionText, action, requireApproval, enabled, maxRetries, lastRunAt, createdAt) VALUES ('rule_1', 'biz_1', 'Rule', 'MANUAL_DISPATCH', '', 'NOTIFY_OWNER', 0, 1, 2, NULL, 1)")
+            sdb.execSQL("INSERT INTO automation_logs(id, ruleId, ruleName, businessId, idempotencyKey, outcome, attemptCount, succeeded, message, timestamp) VALUES ('alog_1', 'rule_1', 'Rule', 'biz_1', 'idem_1', 'EXECUTED', 1, 1, 'Done', 1)")
 
             // 1. RESTRICT blocks deleting business with child tasks/notifications/agents
             assertThrowsFkConstraint {
