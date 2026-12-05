@@ -260,15 +260,6 @@ interface AutomationDao {
     @Query("DELETE FROM automation_rules WHERE id = :id AND ownerId = :ownerId")
     suspend fun deleteRule(id: String, ownerId: String): Int
 
-    @Query(
-        """
-        DELETE FROM automation_rules
-        WHERE id = :id AND ownerId = :ownerId
-            businessId IN (SELECT id FROM businesses WHERE ownerId = :ownerId)
-        )
-        """
-    )
-    suspend fun deleteRule(id: String, ownerId: String): Int
 }
 
 @Dao
