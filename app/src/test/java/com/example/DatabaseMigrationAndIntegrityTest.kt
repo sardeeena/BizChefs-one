@@ -850,6 +850,72 @@ class DatabaseMigrationAndIntegrityTest {
         assertTrue(scrubbed.contains("[REDACTED]"))
     }
 
+    @Test
+    fun `deleteBusinessIfEmpty checks all restricted child tables and clears selectedBusinessId when deleting empty workspace`() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(context, BizChefsDatabase::class.java)
+            .addCallback(BizChefsDatabase.INTEGRITY_CALLBACK)
+            .allowMainThreadQueries()
+            .build()
+        val dsScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        try {
+            val runId = UUID.randomUUID().toString()
+            val uiDs = PreferenceDataStoreFactory.create(scope = dsScope) {
+                File(tempFolder.root, "del_ui_$runId.preferences_pb")
+            }
+            val vaultDs = PreferenceDataStoreFactory.create(scope = dsScope) {
+                File(tempFolder.root, "del_vault_$runId.preferences_pb")
+            }
+            val uiPrefs = UiPreferences(context, uiDs)
+            val repo = BizChefsRepository(
+                db = db,
+                vault = VaultPreferences(
+                    context = context,
+                    uiPreferences = uiPrefs,
+                    cryptoBox = InMemoryAesGcmCryptoBox(),
+                    pbkdf2Iterations = 12_000,
+                    dataStore = vaultDs
+                ),
+                uiPreferences = uiPrefs,
+                commsRegistry = AndroidCommunicationRegistry(context)
+            )
+            repo.initializeOwner("Tariq", "", "4821").getOrThrow()
+            val ownerId = repo.sessionFlow.first().ownerId
+
+            val bizWithTask = repo.createBusiness("Tasked Venture", "Tech", "USD", "").getOrThrow()
+            repo.createTask(bizWithTask.id, null, "Keep me", "", com.example.domain.model.TaskPriority.HIGH).getOrThrow()
+            val blockedDelete = repo.deleteBusinessIfEmpty(bizWithTask.id)
+            assertTrue("Business with child tasks must reject deletion cleanly", blockedDelete.isFailure)
+            assertFalse(blockedDelete.exceptionOrNull() is SQLiteConstraintException)
+            assertTrue(repo.auditEventsFlow.first().any { it.action == "BUSINESS_DELETE_BLOCKED" })
+
+            // Seed a genuinely empty business row directly and select it
+            val now = System.currentTimeMillis()
+            db.businessDao().upsert(
+                com.example.data.local.BusinessEntity(
+                    id = "biz_truly_empty",
+                    ownerId = ownerId,
+                    name = "Empty Shell",
+                    industry = "Services",
+                    currency = "USD",
+                    description = "",
+                    active = true,
+                    createdAt = now
+                )
+            )
+            repo.setSelectedBusinessId("biz_truly_empty")
+            assertEquals("biz_truly_empty", repo.sessionFlow.first().selectedBusinessId)
+
+            val deleteEmpty = repo.deleteBusinessIfEmpty("biz_truly_empty")
+            assertTrue("Truly empty business should delete cleanly", deleteEmpty.isSuccess)
+            assertNull(db.businessDao().getByIdForOwner("biz_truly_empty", ownerId))
+            assertNull(repo.sessionFlow.first().selectedBusinessId)
+            assertTrue(repo.auditEventsFlow.first().any { it.action == "BUSINESS_DELETED" && it.businessId == null })
+        } finally {
+            db.close()
+            dsScope.cancel()
+        }
+    }
+
     private fun assertThrowsFkConstraint(block: () -> Unit) {
         var blocked = false
         try {

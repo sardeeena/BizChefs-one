@@ -86,7 +86,7 @@ fun MoreScreen(
         item {
             MoreModuleCard(
                 title = stringResource(R.string.more_agents_hub),
-                subtitle = "${state.agents.size} configured agents",
+                subtitle = stringResource(R.string.more_agents_subtitle, state.agents.size),
                 icon = Icons.Outlined.SmartToy,
                 iconTint = palette.violet,
                 iconBg = palette.violetContainer,
@@ -98,7 +98,7 @@ fun MoreScreen(
         item {
             MoreModuleCard(
                 title = stringResource(R.string.comms_title),
-                subtitle = "${state.communications.size} local communication channels",
+                subtitle = stringResource(R.string.more_comms_subtitle, state.communications.size),
                 icon = Icons.Outlined.Forum,
                 iconTint = palette.emerald,
                 iconBg = palette.emeraldContainer,
@@ -110,7 +110,7 @@ fun MoreScreen(
         item {
             MoreModuleCard(
                 title = stringResource(R.string.auto_title),
-                subtitle = "${state.automationRules.size} rules • ${state.automationLogs.size} logs",
+                subtitle = stringResource(R.string.more_auto_subtitle, state.automationRules.size, state.automationLogs.size),
                 icon = Icons.Outlined.Bolt,
                 iconTint = palette.amber,
                 iconBg = palette.amberContainer,

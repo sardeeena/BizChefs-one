@@ -32,7 +32,7 @@ data class LockoutState(
     }.toString()
 
     companion object {
-        fun fromJson(raw: String): LockoutState = try {
+        fun fromJsonOrNull(raw: String): LockoutState? = try {
             val obj = JSONObject(raw)
             LockoutState(
                 failedAttempts = obj.optInt("failedAttempts", 0).coerceAtLeast(0),
@@ -41,8 +41,10 @@ data class LockoutState(
                 lockoutDurationMs = obj.optLong("lockoutDurationMs", 0L).coerceAtLeast(0L)
             )
         } catch (_: Exception) {
-            LockoutState()
+            null
         }
+
+        fun fromJson(raw: String): LockoutState = fromJsonOrNull(raw) ?: LockoutState()
     }
 }
 
@@ -50,6 +52,7 @@ sealed interface UnlockOutcome {
     data class Success(val migratedFromLegacy: Boolean) : UnlockOutcome
     data class InvalidPin(val remainingBeforeLockout: Int, val lockoutAppliedMs: Long) : UnlockOutcome
     data class LockedOut(val remainingMs: Long) : UnlockOutcome
+    data object VaultIntegrityError : UnlockOutcome
     data object NotConfigured : UnlockOutcome
 }
 
@@ -175,7 +178,36 @@ class VaultPreferences(
 
                 val nowEpoch = clockEpochMs()
                 val nowElapsed = clockElapsedMs()
-                var currentLockout = readLockoutState(prefs)
+
+                val v2Sealed = prefs[Keys.PIN_VERIFIER_SEALED]
+                val v2Record = if (!v2Sealed.isNullOrBlank()) {
+                    cryptoBox.decrypt(v2Sealed)?.let { PinVerifierRecord.fromJson(it) }
+                        ?: return@withLock UnlockOutcome.VaultIntegrityError
+                } else {
+                    null
+                }
+
+                val sealedLockout = prefs[Keys.LOCKOUT_SEALED]
+                var currentLockout = if (sealedLockout == null) {
+                    LockoutState()
+                } else {
+                    val decryptedLockout = cryptoBox.decrypt(sealedLockout)
+                    val parsedLockout = decryptedLockout?.let { LockoutState.fromJsonOrNull(it) }
+                    if (parsedLockout == null) {
+                        val penaltyMs = lockoutPenaltyForAttempts(FREE_ATTEMPTS + 1).coerceAtLeast(30_000L)
+                        val failClosedLockout = LockoutState(
+                            failedAttempts = FREE_ATTEMPTS + 1,
+                            lockoutUntilEpochMs = nowEpoch + penaltyMs,
+                            lastFailedElapsedMs = nowElapsed,
+                            lockoutDurationMs = penaltyMs
+                        )
+                        val reSealed = cryptoBox.encrypt(failClosedLockout.toJson())
+                        dataStore.edit { it[Keys.LOCKOUT_SEALED] = reSealed }
+                        return@withLock UnlockOutcome.LockedOut(penaltyMs)
+                    }
+                    parsedLockout
+                }
+
                 // elapsedRealtime() resets at device reboot. If the stored monotonic timestamp
                 // is now in the future, conservatively restart the full active penalty from this
                 // boot and persist the new baseline. This prevents a reboot plus wall-clock jump
@@ -195,11 +227,6 @@ class VaultPreferences(
                 val activeRemaining = computeEffectiveLockoutRemainingMs(currentLockout, nowEpoch, nowElapsed)
                 if (activeRemaining > 0L) {
                     return@withLock UnlockOutcome.LockedOut(activeRemaining)
-                }
-
-                val v2Sealed = prefs[Keys.PIN_VERIFIER_SEALED]
-                val v2Record = v2Sealed?.let { sealed ->
-                    cryptoBox.decrypt(sealed)?.let { PinVerifierRecord.fromJson(it) }
                 }
 
                 val (matched, migratedFromLegacy) = when {
@@ -314,8 +341,17 @@ class VaultPreferences(
 
     private fun readLockoutState(prefs: Preferences): LockoutState {
         val sealed = prefs[Keys.LOCKOUT_SEALED] ?: return LockoutState()
-        val json = cryptoBox.decrypt(sealed) ?: return LockoutState()
-        return LockoutState.fromJson(json)
+        val json = cryptoBox.decrypt(sealed)
+        val parsed = json?.let { LockoutState.fromJsonOrNull(it) }
+        if (parsed != null) return parsed
+
+        val penaltyMs = lockoutPenaltyForAttempts(FREE_ATTEMPTS + 1).coerceAtLeast(30_000L)
+        return LockoutState(
+            failedAttempts = FREE_ATTEMPTS + 1,
+            lockoutUntilEpochMs = clockEpochMs() + penaltyMs,
+            lastFailedElapsedMs = clockElapsedMs(),
+            lockoutDurationMs = penaltyMs
+        )
     }
 
     private fun computeEffectiveLockoutRemainingMs(

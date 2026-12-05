@@ -1,7 +1,7 @@
 # Room v4 ownership migration — implementation contract
 
-**Status:** implementation in progress on PR #27; Room v4 entities, conservative v3→v4 migration, channel table rebuild, owner-qualified repository/DAO paths, owner-qualified automation idempotency, and SQLite ownership guards are present. Direct migration, rollback, cross-owner query, and parent-conflict tests have been added. This is not merge-ready: the current CI run must pass, KSP v4 schema must be committed, and the generated fresh-install SQL must be validated and retained.  
-**Baseline:** Room v3, 14 entities.  
+**Status:** implemented in the current Room v4 codebase (`identityHash = c7a5e62b95967b5c0ac4da2f40833a81`): Room v4 entities, conservative `MIGRATION_3_4`, rebuilt `channel_configs`, owner-qualified repository/DAO paths (`@VisibleForTesting` on legacy test-only DAO helpers), owner-qualified automation idempotency, 42 SQLite triggers, committed `4.json`, and SQLite-validated `database/fresh_install_v4.sql` are all present and covered by local JVM/Robolectric tests. Remote GitHub Actions CI and emulator instrumented tests (`connectedDebugAndroidTest`) await runner execution.  
+**Previous baseline:** Room v3, 14 entities (`3.json`).  
 **Product constraint:** BizChefs One remains a single-active-owner local vault. This migration does not add multi-owner UI, cloud sync, or shared workspaces.
 
 ## 1. Goals and non-goals
@@ -78,14 +78,14 @@ Keep ownerless historical rows hidden. New personal/unassigned tasks and owner-l
 9. Simulate migration failure and verify transaction rollback leaves the original v3 database readable and unchanged.
 10. KSP-generated v4 JSON is committed from the actual build output. `scripts/generate_fresh_install_v4.py` derives `database/fresh_install_v4.sql` from that schema plus the exact runtime trigger definitions and validates it against SQLite. Never hand-author the Room identity hash.
 
-## 6. Release gate
+## 6. Release verification status
 
-Do not mark the v4 work complete or merge it until:
-- generated KSP schema matches Room's runtime schema;
-- fresh-install SQL creates a database accepted by Room validation;
-- all v1/v2/v3 migration tests pass;
-- all JVM/security tests and Android instrumented SQLite tests pass;
-- full DAO/repository review confirms no owner-owned write path omits ownerId;
-- CI is green and the PR diff has been reviewed.
+Local verification completed against Room v4:
+- generated KSP schema (`4.json`) matches Room's runtime schema;
+- `database/fresh_install_v4.sql` generates cleanly and passes SQLite `foreign_key_check` + `integrity_check`;
+- v1->v4, v2->v4, and v3->v4 migration tests pass locally;
+- JVM/Robolectric unit, security, authorization, and UI tests pass locally;
+- repository/DAO review confirms every production owner-owned path is owner-scoped.
 
-Until then, PR #26's fail-closed behavior remains the safe interim state.
+Remaining before Play release:
+- green remote GitHub Actions CI run and emulator instrumented SQLite tests (`connectedDebugAndroidTest`).

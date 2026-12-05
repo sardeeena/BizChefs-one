@@ -8,6 +8,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -32,7 +33,7 @@ fun TasksScreen(
     onOpenBusinesses: () -> Unit
 ) {
     val palette = MaterialTheme.bizChefs
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var showCreateTask by remember { mutableStateOf(false) }
 
     val openTasks = remember(state.scopedTasks) {

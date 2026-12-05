@@ -6,13 +6,16 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -38,7 +41,7 @@ fun BusinessesScreen(
     onBack: (() -> Unit)? = null
 ) {
     val palette = MaterialTheme.bizChefs
-    var activeBusinessId by remember { mutableStateOf<String?>(null) }
+    var activeBusinessId by rememberSaveable { mutableStateOf<String?>(null) }
     var showCreateBusiness by remember { mutableStateOf(false) }
 
     val selectedBusiness = activeBusinessId?.let { id -> state.businesses.firstOrNull { it.id == id } }
@@ -79,7 +82,7 @@ fun BusinessesScreen(
                             ) {
                                 Icon(
                                     Icons.AutoMirrored.Outlined.ArrowBack,
-                                    contentDescription = "Back",
+                                    contentDescription = stringResource(R.string.common_back),
                                     tint = palette.gold
                                 )
                             }
@@ -150,7 +153,7 @@ fun BusinessesScreen(
                                 )
                             }
                             StatusPill(
-                                label = "ISOLATED",
+                                label = stringResource(R.string.biz_isolated_pill),
                                 color = palette.emerald,
                                 containerColor = palette.emeraldContainer
                             )
@@ -168,12 +171,12 @@ fun BusinessesScreen(
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             Text(
-                                "AI Employees: $agentCount",
+                                stringResource(R.string.biz_ai_employees_count, agentCount),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = palette.textSecondary
                             )
                             Text(
-                                "Open Tasks: $openTaskCount",
+                                stringResource(R.string.biz_open_tasks_count, openTaskCount),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = palette.textSecondary
                             )
@@ -217,7 +220,8 @@ private fun BusinessDetailWorkspace(
     onBack: () -> Unit
 ) {
     val palette = MaterialTheme.bizChefs
-    var selectedTab by remember { mutableIntStateOf(0) }
+    val isArabic = state.session.language == AppLanguage.ARABIC
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var showAddTask by remember { mutableStateOf(false) }
     var showAddMember by remember { mutableStateOf(false) }
     var showAddRecord by remember { mutableStateOf(false) }
@@ -250,14 +254,14 @@ private fun BusinessDetailWorkspace(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack, modifier = Modifier.minimumInteractiveComponentSize()) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = palette.gold)
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.common_back), tint = palette.gold)
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(business.name, style = MaterialTheme.typography.titleLarge, color = palette.textPrimary)
                 Text("${business.industry} • ${business.currency}", style = MaterialTheme.typography.bodySmall, color = palette.gold)
             }
             StatusPill(
-                label = "DATA ISOLATED",
+                label = stringResource(R.string.biz_data_isolated_pill),
                 color = palette.emerald,
                 containerColor = palette.emeraldContainer
             )
@@ -287,16 +291,16 @@ private fun BusinessDetailWorkspace(
                 0 -> {
                     item {
                         LuxuryCard(highlighted = true) {
-                            Text("Operational Mandate", style = MaterialTheme.typography.titleSmall, color = palette.gold)
+                            Text(stringResource(R.string.biz_mandate_title), style = MaterialTheme.typography.titleSmall, color = palette.gold)
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = business.description.ifBlank { "No mandate written yet." },
+                                text = business.description.ifBlank { stringResource(R.string.biz_mandate_empty) },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = palette.textPrimary
                             )
                             Spacer(Modifier.height(10.dp))
                             Text(
-                                text = "Boundary Policy: Agents and staff inside '${business.name}' cannot access records from other companies. Financial & audit history are protected against cascading deletion.",
+                                text = stringResource(R.string.biz_boundary_policy, business.name),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = palette.textSecondary
                             )
@@ -308,7 +312,7 @@ private fun BusinessDetailWorkspace(
                                 },
                                 modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
-                                Text("Deactivate Workspace", color = palette.crimson)
+                                Text(stringResource(R.string.biz_deactivate_cta), color = palette.crimson)
                             }
                         }
                     }
@@ -331,7 +335,7 @@ private fun BusinessDetailWorkspace(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(agent.name, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
-                                        Text(agent.role.labelEn, style = MaterialTheme.typography.bodySmall, color = palette.gold)
+                                        Text(if (isArabic) agent.role.labelAr else agent.role.labelEn, style = MaterialTheme.typography.bodySmall, color = palette.gold)
                                     }
                                     Switch(
                                         checked = agent.status == AgentStatus.ACTIVE,
@@ -419,9 +423,11 @@ private fun BusinessDetailWorkspace(
                         item { EmptyStateCard(icon = Icons.Outlined.Group, message = stringResource(R.string.biz_empty_team)) }
                     } else {
                         items(members, key = { it.id }) { mem ->
+                            val roleLabel = if (isArabic) mem.role.titleAr else mem.role.titleEn
+                            val emailLabel = mem.email.ifBlank { stringResource(R.string.common_local_profile) }
                             LuxuryCard {
                                 Text(mem.fullName, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
-                                Text("${mem.role.titleEn} • ${mem.email.ifBlank { "Local Profile" }}", style = MaterialTheme.typography.bodySmall, color = palette.gold)
+                                Text("$roleLabel • $emailLabel", style = MaterialTheme.typography.bodySmall, color = palette.gold)
                             }
                         }
                     }
@@ -457,6 +463,7 @@ private fun BusinessDetailWorkspace(
 
     if (showAddMember) {
         AddMemberDialog(
+            isArabic = isArabic,
             onDismiss = { showAddMember = false },
             onConfirm = { name, email, role, canApprove ->
                 viewModel.addBusinessMember(business.id, name, email, role, canApprove)
@@ -494,7 +501,10 @@ fun CreateBusinessDialog(
         containerColor = palette.card,
         title = { Text(stringResource(R.string.biz_add), color = palette.textPrimary) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -575,28 +585,31 @@ fun CreateTaskDialog(
         containerColor = palette.card,
         title = { Text(stringResource(R.string.action_new_task), color = palette.textPrimary) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Task Title") },
+                    label = { Text(stringResource(R.string.task_title_label)) },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp)
                 )
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
-                    label = { Text("Operational Notes") },
+                    label = { Text(stringResource(R.string.task_notes_label)) },
                     shape = RoundedCornerShape(12.dp)
                 )
                 if (businesses.isNotEmpty()) {
-                    Text("Scope", style = MaterialTheme.typography.labelMedium, color = palette.gold)
+                    Text(stringResource(R.string.common_scope), style = MaterialTheme.typography.labelMedium, color = palette.gold)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         item {
                             FilterChip(
                                 selected = selectedBizId == null,
                                 onClick = { selectedBizId = null },
-                                label = { Text("Personal") }
+                                label = { Text(stringResource(R.string.common_personal)) }
                             )
                         }
                         items(businesses, key = { it.id }) { biz ->
@@ -635,6 +648,7 @@ fun CreateTaskDialog(
 
 @Composable
 private fun AddMemberDialog(
+    isArabic: Boolean,
     onDismiss: () -> Unit,
     onConfirm: (String, String, UserRole, Boolean) -> Unit
 ) {
@@ -649,17 +663,34 @@ private fun AddMemberDialog(
         containerColor = palette.card,
         title = { Text(stringResource(R.string.biz_add_member), color = palette.textPrimary) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Full Name") }, singleLine = true)
-                OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Email") }, singleLine = true)
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(stringResource(R.string.member_full_name)) },
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = { email = it },
+                    label = { Text(stringResource(R.string.member_email)) },
+                    singleLine = true
+                )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(listOf(UserRole.MANAGER, UserRole.OPERATOR, UserRole.VIEWER)) { r ->
-                        FilterChip(selected = role == r, onClick = { role = r }, label = { Text(r.titleEn) })
+                        FilterChip(
+                            selected = role == r,
+                            onClick = { role = r },
+                            label = { Text(if (isArabic) r.titleAr else r.titleEn) }
+                        )
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = canApprove, onCheckedChange = { canApprove = it })
-                    Text("Can approve business actions", style = MaterialTheme.typography.bodySmall, color = palette.textPrimary)
+                    Text(stringResource(R.string.member_can_approve), style = MaterialTheme.typography.bodySmall, color = palette.textPrimary)
                 }
             }
         },
@@ -696,17 +727,25 @@ fun AddFinancialRecordDialog(
         containerColor = palette.card,
         title = { Text(stringResource(R.string.biz_add_record), color = palette.textPrimary) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(creatableTypes) { t ->
                         FilterChip(selected = entryType == t, onClick = { entryType = t }, label = { Text(t.name) })
                     }
                 }
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Description") }, singleLine = true)
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text(stringResource(R.string.ledger_desc_label)) },
+                    singleLine = true
+                )
                 OutlinedTextField(
                     value = amount,
                     onValueChange = { amount = it },
-                    label = { Text("Amount ($currency)") },
+                    label = { Text(stringResource(R.string.ledger_amount_label, currency)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true
                 )

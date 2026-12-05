@@ -259,4 +259,36 @@ class OwnerSecurityHardeningTest {
         val fifth = vault.unlockWithPin("0000".toCharArray()) as UnlockOutcome.InvalidPin
         assertEquals(30_000L, fifth.lockoutAppliedMs)
     }
+
+    @Test
+    fun `corrupted sealed verifier and corrupted lockout state fail closed cleanly`() = runTest {
+        val vault = newVault()
+        vault.initializeOwner("Tariq", "tariq@bizchefs.example", "4821".toCharArray()).getOrThrow()
+        vault.lockSession()
+
+        // 1. Corrupt lockout_sealed ciphertext -> unlock must fail closed with LockedOut and remain locked
+        val lockoutSealedKey = stringPreferencesKey("lockout_sealed")
+        vaultDs.edit { prefs ->
+            prefs[lockoutSealedKey] = "corrupted_unreadable_ciphertext"
+        }
+        val lockoutOutcome = vault.unlockWithPin("4821".toCharArray())
+        assertTrue("Corrupted lockout_sealed must fail closed as LockedOut", lockoutOutcome is UnlockOutcome.LockedOut)
+        assertFalse(vault.sessionFlow.first().isUnlocked)
+
+        // Advance clock past defensive 30s lockout -> should now unlock again cleanly
+        fakeEpochMs += 31_000L
+        fakeElapsedMs += 31_000L
+        assertTrue(vault.unlockWithPin("4821".toCharArray()) is UnlockOutcome.Success)
+        vault.lockSession()
+
+        // 2. Corrupt pin_verifier_sealed -> must return VaultIntegrityError without incrementing failedAttempts
+        val pinVerifierKey = stringPreferencesKey("pin_verifier_sealed")
+        vaultDs.edit { prefs ->
+            prefs[pinVerifierKey] = "tampered_verifier_ciphertext"
+        }
+        val verifierOutcome = vault.unlockWithPin("4821".toCharArray())
+        assertEquals(UnlockOutcome.VaultIntegrityError, verifierOutcome)
+        assertFalse(vault.sessionFlow.first().isUnlocked)
+        assertEquals(0, vault.sessionFlow.first().failedAttempts)
+    }
 }

@@ -141,18 +141,7 @@ class BizChefsRepository(
             flowOf(emptyList())
         } else {
             db.channelConfigDao().observeConfigsForOwner(session.ownerId).map { configs ->
-                configs.mapNotNull { config ->
-                    val channel = CommunicationChannel.entries.firstOrNull { it.name == config.channelName }
-                        ?: return@mapNotNull null
-                    CommunicationIntegration(
-                        channel = channel,
-                        status = if (config.connected) IntegrationStatus.CONNECTED else IntegrationStatus.NOT_CONNECTED,
-                        configuredAccount = config.configuredAccount,
-                        nativeAppInstalled = false,
-                        notes = "Local configuration only; external delivery is not connected by this setting.",
-                        supportsNativeHandoff = channel.packageName != null
-                    )
-                }
+                commsRegistry.evaluateAll(configs)
             }
         }
     }
@@ -280,6 +269,16 @@ class BizChefsRepository(
                     action = "WORKSPACE_UNLOCK_THROTTLED",
                     outcome = "DENIED",
                     details = "Unlock blocked during active brute-force cooldown"
+                )
+            }
+            UnlockOutcome.VaultIntegrityError -> {
+                logAudit(
+                    actorId = preSession.ownerId.ifBlank { "unknown" },
+                    actorRole = UserRole.OWNER,
+                    businessId = null,
+                    action = "WORKSPACE_UNLOCK_VAULT_INTEGRITY_ERROR",
+                    outcome = "DENIED",
+                    details = "Vault cryptographic verifier could not be decrypted by AndroidKeyStore"
                 )
             }
             UnlockOutcome.NotConfigured -> Unit
@@ -484,20 +483,41 @@ class BizChefsRepository(
             )
             val finCount = db.financialRecordDao().countForBusinessForOwner(businessId, session.ownerId)
             val auditCount = db.auditEventDao().countForBusinessForOwner(businessId, session.ownerId)
-            if (finCount > 0 || auditCount > 0) {
+            val memberCount = db.businessMemberDao().countForBusinessForOwner(businessId, session.ownerId)
+            val agentCount = db.aiAgentDao().countForBusinessForOwner(businessId, session.ownerId)
+            val taskCount = db.businessTaskDao().countForBusinessForOwner(businessId, session.ownerId)
+            val approvalCount = db.approvalRequestDao().countForBusinessForOwner(businessId, session.ownerId)
+            val ruleCount = db.automationDao().countRulesForBusinessForOwner(businessId, session.ownerId)
+            val logCount = db.automationDao().countLogsForBusinessForOwner(businessId, session.ownerId)
+            val totalChildCount = finCount + auditCount + memberCount + agentCount + taskCount + approvalCount + ruleCount + logCount
+            if (totalChildCount > 0) {
                 logAudit(
                     actorId = session.ownerId,
                     actorRole = UserRole.OWNER,
                     businessId = businessId,
                     action = "BUSINESS_DELETE_BLOCKED",
                     outcome = "DENIED",
-                    details = "Blocked deletion of '${biz.name}': contains $finCount financial records and $auditCount audit events"
+                    details = "Blocked deletion of '${biz.name}': fin=$finCount, audit=$auditCount, members=$memberCount, agents=$agentCount, tasks=$taskCount, approvals=$approvalCount, rules=$ruleCount, logs=$logCount"
                 )
                 return Result.failure(
-                    IllegalStateException("Businesses with financial or audit history cannot be deleted. Deactivate instead.")
+                    IllegalStateException("Businesses with existing history, tasks, staff, agents, or automations cannot be deleted. Deactivate instead.")
                 )
             }
-            db.businessDao().deleteById(businessId, session.ownerId)
+            db.withTransaction {
+                val deleted = db.businessDao().deleteById(businessId, session.ownerId)
+                check(deleted == 1) { "Business deletion failed." }
+                insertAuditInternal(
+                    actorId = session.ownerId,
+                    actorRole = UserRole.OWNER,
+                    businessId = null,
+                    action = "BUSINESS_DELETED",
+                    outcome = "SUCCESS",
+                    details = "Deleted empty business workspace '${biz.name}' (${biz.id})"
+                )
+            }
+            if (uiPreferences.settingsFlow.first().selectedBusinessId == businessId) {
+                uiPreferences.setSelectedBusinessId(null)
+            }
             Result.success(Unit)
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -882,7 +902,7 @@ class BizChefsRepository(
             )
             insertAuditInternal(
                 actorId = authorizedAgent.id,
-                actorRole = if (authorizedAgent.businessId == null) UserRole.OWNER else UserRole.OPERATOR,
+                actorRole = UserRole.OPERATOR,
                 businessId = businessId,
                 action = "APPROVAL_QUEUED",
                 outcome = "PENDING",
@@ -1512,9 +1532,13 @@ class BizChefsRepository(
         } catch (e: Exception) {
             return Result.failure(e)
         }
+        val cleanIdempotencyKey = idempotencyKey.trim()
+        if (cleanIdempotencyKey.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Automation idempotency key must not be blank."))
+        }
         // Serialize retries only within this owner. Different local workspaces may
         // legitimately reuse the same opaque idempotency key.
-        val scopedLockKey = "${session.ownerId.length}:${session.ownerId}:$idempotencyKey"
+        val scopedLockKey = "${session.ownerId.length}:${session.ownerId}:$cleanIdempotencyKey"
         return withAutomationIdempotencyLock(scopedLockKey) {
             try {
                 val dbRule = db.automationDao().getRuleByIdForOwner(rule.id, session.ownerId)?.toDomain()
@@ -1531,7 +1555,7 @@ class BizChefsRepository(
 
                 // Owner-qualified idempotency lookup preserves same-owner cross-rule reuse
                 // while preventing a duplicate key from another owner being observed.
-                val duplicate = db.automationDao().findLogByIdempotencyKeyForOwner(idempotencyKey, session.ownerId)
+                val duplicate = db.automationDao().findLogByIdempotencyKeyForOwner(cleanIdempotencyKey, session.ownerId)
                 if (duplicate != null) {
                     duplicate.businessId?.let { businessId ->
                         AuthorizationGuard.requireBusinessOwnedAndActive(
@@ -1549,7 +1573,7 @@ class BizChefsRepository(
                         ruleId = dbRule.id,
                         ruleName = dbRule.name,
                         businessId = dbRule.businessId,
-                        idempotencyKey = idempotencyKey,
+                        idempotencyKey = cleanIdempotencyKey,
                         outcome = AutomationOutcome.SKIPPED,
                         attemptCount = 0,
                         succeeded = false,
@@ -1571,13 +1595,17 @@ class BizChefsRepository(
                             IllegalStateException("No active AI agent available to queue automation approval.")
                         )
 
+                    val actionIdHash = AuthorizationGuard.sha256Hex(scopedLockKey).take(32)
                     queueApprovalRequest(
                         businessId = dbRule.businessId,
                         agent = operatorAgent,
                         actionType = "AUTOMATION_${dbRule.action.name}",
                         summary = "Execute automation '${dbRule.name}' (${dbRule.action.labelEn})",
-                        payloadJson = "{\"ruleId\":\"${dbRule.id}\",\"idempotencyKey\":\"$idempotencyKey\"}",
-                        actionId = "act_auto_${idempotencyKey.take(24)}"
+                        payloadJson = org.json.JSONObject().apply {
+                            put("ruleId", dbRule.id)
+                            put("idempotencyKey", cleanIdempotencyKey)
+                        }.toString(),
+                        actionId = "act_auto_$actionIdHash"
                     )
                     val queued = AutomationLog(
                         id = "alog_${UUID.randomUUID().toString().take(8)}",

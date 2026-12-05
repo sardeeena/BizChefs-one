@@ -11,9 +11,6 @@
     <string name="nav_settings">الإعدادات</string>
     <string name="nav_more">المزيد</string>
     <string name="nav_assistant">المساعد</string>
-    <string name="nav_businesses">الأعمال</string>
-    <string name="nav_comms">التواصل</string>
-    <string name="nav_automation">الأتمتة</string>
 
     <!-- Auth & Onboarding -->
     <string name="auth_title">دخول المالك التنفيذي</string>
@@ -24,21 +21,17 @@
     <string name="auth_create_owner_cta">تهيئة مساحة عمل المالك</string>
     <string name="auth_unlock_cta">فتح مساحة العمل</string>
     <string name="auth_unlock_subtitle">تحقق من رمز المالك للوصول إلى عمليات الشركات ووكلاء الذكاء الاصطناعي.</string>
-    <string name="auth_pin_error">رمز غير صحيح. تأكد من رمز المالك المكون من 4–8 أرقام.</string>
     <string name="auth_cloud_notice">الخزنة المحلية نشطة • لم يتم تفعيل Firebase السحابي بعد</string>
     <string name="auth_vault_kdf_note">خزنة جهاز محلية (PBKDF2-HMAC-SHA256 + AndroidKeyStore). ليست بديلاً عن الهوية السحابية الموثقة بالخادم.</string>
     <string name="auth_sign_out">قفل وإنهاء الجلسة</string>
+    <string name="auth_throttled_wait">تقييد أمني: انتظر %1$d ثانية (%2$d محاولات فاشلة)</string>
 
     <!-- Home Dashboard -->
-    <string name="home_welcome_prefix">الموجز التنفيذي</string>
     <string name="home_welcome_chef">مرحباً بعودتك، شيف!</string>
     <string name="home_welcome_named">مرحباً بعودتك، %1$s!</string>
     <string name="home_welcome_overview_subtitle">إليك نظرة عامة على أعمالك</string>
     <string name="home_all_businesses">جميع الشركات</string>
-    <string name="home_ai_shortcut_title">المشغل الشخصي للذكاء الاصطناعي</string>
     <string name="home_ai_shortcut_desc">تنفيذ المهام والموجزات والموافقات عبر الشركات</string>
-    <string name="home_open_assistant">فتح المشغل</string>
-    <string name="home_section_overview">نظرة عامة على المحفظة</string>
     <string name="home_section_quick_actions">إجراءات سريعة</string>
     <string name="home_section_tasks">مهام اليوم</string>
     <string name="home_section_approvals">موافقات معلقة</string>
@@ -52,15 +45,42 @@
     <string name="home_empty_performance">لا توجد حسابات مالية متصلة أو دفاتر موثقة بعد. لا يتم اختلاق أي بيانات مالية.</string>
     <string name="home_empty_activity">لا توجد عمليات مسجلة بعد.</string>
     <string name="home_kpi_businesses">الشركات</string>
-    <string name="home_kpi_agents">الوكلاء النشطون</string>
     <string name="home_kpi_tasks">المهام المفتوحة</string>
     <string name="home_kpi_approvals">الموافقات</string>
     <string name="home_kpi_revenue">إجمالي الإيرادات</string>
-    <string name="home_kpi_tasks_done">%1$d مكتملة</string>
-    <string name="home_kpi_tasks_total">%1$d إجمالي</string>
-    <string name="home_kpi_entries_count">%1$d قيود موثقة</string>
+    <plurals name="home_kpi_tasks_done">
+        <item quantity="zero">لا مهام مكتملة</item>
+        <item quantity="one">مهمة واحدة مكتملة</item>
+        <item quantity="two">مهمتان مكتملتان</item>
+        <item quantity="few">%1$d مهام مكتملة</item>
+        <item quantity="many">%1$d مهمة مكتملة</item>
+        <item quantity="other">%1$d مهمة مكتملة</item>
+    </plurals>
+    <plurals name="home_kpi_tasks_total">
+        <item quantity="zero">0 إجمالي</item>
+        <item quantity="one">مهمة واحدة إجمالاً</item>
+        <item quantity="two">مهمتان إجمالاً</item>
+        <item quantity="few">%1$d مهام إجمالاً</item>
+        <item quantity="many">%1$d مهمة إجمالاً</item>
+        <item quantity="other">%1$d إجمالي</item>
+    </plurals>
+    <plurals name="home_kpi_entries_count">
+        <item quantity="zero">لا توجد قيود موثقة</item>
+        <item quantity="one">قيد موثق واحد</item>
+        <item quantity="two">قيدان موثقان</item>
+        <item quantity="few">%1$d قيود موثقة</item>
+        <item quantity="many">%1$d قيداً موثقاً</item>
+        <item quantity="other">%1$d قيد موثق</item>
+    </plurals>
     <string name="home_kpi_no_entries">لا توجد قيود مالية</string>
-    <string name="home_kpi_agents_count">%1$d وكلاء نشطون</string>
+    <plurals name="home_kpi_agents_count">
+        <item quantity="zero">0 وكلاء نشطين</item>
+        <item quantity="one">وكيل نشط واحد</item>
+        <item quantity="two">وكيلان نشطان</item>
+        <item quantity="few">%1$d وكلاء نشطون</item>
+        <item quantity="many">%1$d وكيلاً نشطاً</item>
+        <item quantity="other">%1$d وكيل نشط</item>
+    </plurals>
     <string name="home_kpi_approvals_pending">يتطلب إجراء</string>
     <string name="home_kpi_approvals_clear">لا توجد معلقات</string>
     <string name="home_chart_empty_hint">لا توجد سجلات إيرادات موثقة لهذه الفترة بعد.</string>
@@ -68,14 +88,19 @@
     <string name="period_this_week">هذا الأسبوع</string>
     <string name="period_this_month">هذا الشهر</string>
     <string name="period_all_time">كل الأوقات</string>
+    <string name="day_mon">إث</string>
+    <string name="day_tue">ثل</string>
+    <string name="day_wed">أر</string>
+    <string name="day_thu">خم</string>
+    <string name="day_fri">جم</string>
+    <string name="day_sat">سب</string>
+    <string name="day_sun">أح</string>
     <string name="quick_view_tasks">عرض المهام</string>
     <string name="quick_view_reports">عرض التقارير</string>
     <string name="quick_support">الدعم</string>
     <string name="common_view_all">عرض الكل</string>
     <string name="action_new_business">شركة جديدة</string>
     <string name="action_new_task">مهمة جديدة</string>
-    <string name="action_new_agent">وكيل جديد</string>
-    <string name="action_new_automation">أتمتة</string>
     <string name="action_approve">موافقة</string>
     <string name="action_reject">رفض</string>
 
@@ -86,6 +111,8 @@
     <string name="tasks_tab_approvals">الموافقات</string>
     <string name="tasks_tab_completed">المكتملة</string>
     <string name="tasks_empty_completed">لا توجد مهام مكتملة بعد.</string>
+    <string name="task_title_label">عنوان المهمة</string>
+    <string name="task_notes_label">ملاحظات تشغيلية</string>
 
     <!-- Reports -->
     <string name="reports_title">التقارير المالية</string>
@@ -101,6 +128,7 @@
     <string name="assistant_title">المشغل المركزي للذكاء الاصطناعي</string>
     <string name="assistant_scope_personal">المشغل الشخصي (صلاحية المالك)</string>
     <string name="assistant_scope_business">موظف ذكاء اصطناعي للشركة</string>
+    <string name="assistant_business_fallback">شركة</string>
     <string name="assistant_firebase_notice">وضع الذكاء التجريبي: فعّل Firebase AI Logic في AI Studio للربط بنماذج Gemini الحية واستدعاء الأدوات.</string>
     <string name="assistant_thinking">جاري تحليل الطلب والصلاحيات…</string>
     <string name="assistant_input_hint">أعطِ أمراً للمشغل أو اطرح سؤالاً…</string>
@@ -122,7 +150,6 @@
     <string name="assistant_confirm_execute">تصريح وتنفيذ</string>
     <string name="assistant_decline_action">إلغاء</string>
     <string name="assistant_mic_denied">إذن الميكروفون مطلوب للإدخال الصوتي.</string>
-    <string name="assistant_speech_unavailable">التعرف على الصوت غير متاح على هذا الجهاز.</string>
 
     <!-- Businesses & AI Employees -->
     <string name="biz_title">محفظة الشركات</string>
@@ -132,6 +159,14 @@
     <string name="biz_currency_hint">العملة (مثل USD، AED، SAR)</string>
     <string name="biz_desc_hint">النطاق التشغيلي</string>
     <string name="biz_isolation_badge">عزل بيانات الشركات مفعّل</string>
+    <string name="biz_isolated_pill">معزولة</string>
+    <string name="biz_data_isolated_pill">بيانات معزولة</string>
+    <string name="biz_ai_employees_count">موظفو الذكاء: %1$d</string>
+    <string name="biz_open_tasks_count">المهام المفتوحة: %1$d</string>
+    <string name="biz_mandate_title">النطاق التشغيلي</string>
+    <string name="biz_mandate_empty">لم يُكتب نطاق تشغيلي بعد.</string>
+    <string name="biz_boundary_policy">سياسة العزل: لا يمكن للوكلاء أو الموظفين داخل «%1$s» الوصول إلى سجلات الشركات الأخرى، كما يتم حماية السجل المالي وسجل التدقيق من الحذف المتتالي.</string>
+    <string name="biz_deactivate_cta">تعطيل مساحة العمل</string>
     <string name="biz_tab_overview">نظرة عامة</string>
     <string name="biz_tab_agents">الوكلاء</string>
     <string name="biz_tab_tasks">المهام</string>
@@ -142,6 +177,11 @@
     <string name="biz_add_record">تسجيل قيد</string>
     <string name="biz_empty_ledger">لا توجد قيود مالية موثقة لهذه الشركة. لم يتم ربط حسابات بنكية أو محاسبية حية بعد.</string>
     <string name="biz_empty_team">المالك فقط لديه صلاحية الوصول لمساحة هذه الشركة.</string>
+    <string name="member_full_name">الاسم الكامل</string>
+    <string name="member_email">البريد الإلكتروني</string>
+    <string name="member_can_approve">يمتلك صلاحية اعتماد إجراءات الشركة</string>
+    <string name="ledger_desc_label">الوصف</string>
+    <string name="ledger_amount_label">المبلغ (%1$s)</string>
 
     <!-- AI Employee Management -->
     <string name="agent_title">موظفو الذكاء الاصطناعي</string>
@@ -156,6 +196,12 @@
     <string name="agent_suspend">تعليق</string>
     <string name="agent_activate">تفعيل</string>
     <string name="agent_empty">لم يتم إعداد موظفي ذكاء اصطناعي بعد. أنشئ وكلاء متخصصين بصلاحيات مقيدة لكل شركة.</string>
+    <string name="agent_gate_on">بوابة الموافقة: مفعلة</string>
+    <string name="agent_gate_direct">بوابة الموافقة: مباشر</string>
+    <string name="agent_last_active">آخر نشاط: %1$s</string>
+    <string name="agent_never_dispatched">لم يُشغّل بعد</string>
+    <string name="agent_personal_operator">المشغل الشخصي</string>
+    <string name="agent_permissions_label">الصلاحيات</string>
 
     <!-- Communications -->
     <string name="comms_title">مركز التواصل</string>
@@ -166,6 +212,16 @@
     <string name="comms_status_unimplemented">غير منفذ بعد</string>
     <string name="comms_open_native">فتح التطبيق</string>
     <string name="comms_configure">إعداد</string>
+    <string name="comms_configured_target">الهدف المُعد: %1$s</string>
+    <string name="comms_dispatch_prepared">تحويل: جاهز (التسليم غير مؤكد)</string>
+    <string name="comms_dispatch_sent">تم الإرسال</string>
+    <string name="comms_dispatch_delivered">تم التسليم</string>
+    <string name="comms_dispatch_failed">فشل</string>
+    <string name="comms_launch_failed">تعذر فتح التطبيق.</string>
+    <string name="comms_no_native_handler">لا يوجد تطبيق متاح على الجهاز لـ %1$s.</string>
+    <string name="comms_dialog_title">إعدادات %1$s</string>
+    <string name="comms_account_hint">رقم الهاتف / المعرّف / البريد الإلكتروني</string>
+    <string name="comms_ready_handoff_toggle">تفعيل جاهزية القناة للفتح عبر التطبيق</string>
 
     <!-- Automation -->
     <string name="auto_title">مركز الأتمتة</string>
@@ -182,6 +238,11 @@
     <string name="auto_empty_history">لم يتم تسجيل عمليات تنفيذ بعد.</string>
     <string name="auto_empty_failures">لم يتم تسجيل أي إخفاقات للأتمتة.</string>
     <string name="auto_run_dry">تحقق وجدولة</string>
+    <string name="auto_trigger_prefix">المُشغّل: %1$s</string>
+    <string name="auto_condition_prefix">الشرط: %1$s</string>
+    <string name="auto_action_prefix">الإجراء: %1$s</string>
+    <string name="auto_approval_required_pill">يتطلب موافقة</string>
+    <string name="auto_execute_pill">تنفيذ تلقائي</string>
 
     <!-- Settings & More & Support -->
     <string name="settings_subtitle">المظهر واللغة وإعدادات قفل الخزنة الأمنية</string>
@@ -196,20 +257,33 @@
     <string name="settings_inactivity_lock">القفل التلقائي عند الخمول</string>
     <string name="settings_mic_label">الميكروفون (الإدخال الصوتي)</string>
     <string name="settings_cloud_label">المزامنة السحابية والذكاء الخارجي</string>
+    <string name="settings_vault_kdf">تشفير الخزنة المحلية: %1$s</string>
+    <string name="settings_mic_granted">مسموح</string>
+    <string name="settings_mic_prompt">طلب عند الاستخدام</string>
+    <string name="settings_cloud_local">الوضع المحلي</string>
     <string name="more_hub_title">مركز مساحة العمل</string>
     <string name="more_hub_subtitle">مشغلو الذكاء والشركات المعزولة والتواصل والأتمتة</string>
-    <string name="more_title">النظام والأمان</string>
     <string name="more_profile">ملف المالك والجلسة</string>
     <string name="more_language">اللغة / Language</string>
     <string name="more_permissions">أذونات أندرويد والقدرات</string>
     <string name="more_agents_hub">دليل موظفي الذكاء الاصطناعي</string>
+    <string name="more_agents_subtitle">%1$d وكلاء مُعدّون</string>
+    <string name="more_comms_subtitle">%1$d قنوات تواصل محلية</string>
+    <string name="more_auto_subtitle">%1$d قواعد • %2$d سجلات</string>
     <string name="more_audit_log">سجل التدقيق الأمني</string>
     <string name="more_architecture">البنية والتكاملات</string>
     <string name="support_title">الدعم والبنية التقنية</string>
     <string name="support_subtitle">سلامة الأمان المحلي وتشخيص القدرات</string>
     <string name="support_diagnostics">تشخيص النظام</string>
+    <string name="support_vault_kdf_label">خوارزمية خزنة المالك</string>
     <string name="support_architecture_body">• التخزين: قاعدة بيانات Room SQLite مشفرة مع ترقيات غير مدمرة + خزنة مالك محمية بـ AndroidKeyStore AES-GCM\n• طبقة الذكاء: محرك تشغيل محلي؛ يمكنك تفعيل Firebase AI Logic للاتصال المباشر بـ Gemini\n• عزل البيانات: حدود صارمة بين الشركات وسجل تدقيق إلحاقي\n• الصوت والتكامل: دعم الإملاء والنطق بالعربية والإنجليزية وروابط التطبيقات الأصلية</string>
     <string name="common_save">حفظ</string>
     <string name="common_cancel">إلغاء</string>
-    <string name="common_delete">حذف</string>
+    <string name="common_back">رجوع</string>
+    <string name="common_ok">حسناً</string>
+    <string name="common_dismiss">إغلاق</string>
+    <string name="common_scope">النطاق</string>
+    <string name="common_personal">شخصي</string>
+    <string name="common_all_personal">الكل / شخصي</string>
+    <string name="common_local_profile">ملف محلي</string>
 </resources>

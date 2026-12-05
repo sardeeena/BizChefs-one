@@ -75,7 +75,7 @@ Do not ship restore until this decision and destination-device behavior are impl
 
 ### SQLite and recovery
 - Snapshot during WAL writes includes all committed rows and no partial transaction.
-- Supported v1/v2 databases migrate to v3 without row loss.
+- Supported v1/v2/v3 databases migrate to v4 without row loss.
 - Fresh and restored/migrated schemas match the generated Room schema snapshot.
 - Integrity and foreign-key checks pass before and after restore.
 - Corrupt/incompatible archive never changes live DB.

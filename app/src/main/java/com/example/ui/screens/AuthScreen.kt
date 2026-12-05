@@ -282,7 +282,7 @@ fun AuthScreen(
                         Spacer(Modifier.height(8.dp))
                         val secs = ((lockoutRemainingMs + 999L) / 1000L).coerceAtLeast(1L)
                         StatusPill(
-                            label = "Throttled: wait ${secs}s (${session.failedAttempts} failed attempts)",
+                            label = stringResource(R.string.auth_throttled_wait, secs, session.failedAttempts),
                             color = palette.amber,
                             containerColor = palette.amberContainer
                         )
@@ -299,10 +299,12 @@ fun AuthScreen(
 
                     Button(
                         onClick = {
+                            val submittedPin = passcode
+                            passcode = ""
                             if (session.isConfigured) {
-                                onUnlock(passcode)
+                                onUnlock(submittedPin)
                             } else {
-                                onInitializeOwner(ownerName, ownerEmail, passcode)
+                                onInitializeOwner(ownerName, ownerEmail, submittedPin)
                             }
                         },
                         enabled = !isLockedOut,

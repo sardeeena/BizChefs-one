@@ -14,6 +14,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -39,7 +40,7 @@ fun AutomationScreen(
         BackHandler(onBack = onBack)
     }
     val palette = MaterialTheme.bizChefs
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var showCreate by remember { mutableStateOf(false) }
     val isArabic = state.session.language == AppLanguage.ARABIC
 
@@ -64,7 +65,7 @@ fun AutomationScreen(
             ) {
                 if (onBack != null) {
                     IconButton(onClick = onBack, modifier = Modifier.minimumInteractiveComponentSize()) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = palette.gold)
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.common_back), tint = palette.gold)
                     }
                 }
                 Text(
@@ -133,17 +134,23 @@ fun AutomationScreen(
                                 }
                                 Spacer(Modifier.height(6.dp))
                                 Text(
-                                    text = "Trigger: ${if (isArabic) rule.trigger.labelAr else rule.trigger.labelEn}",
+                                    text = stringResource(
+                                        R.string.auto_trigger_prefix,
+                                        if (isArabic) rule.trigger.labelAr else rule.trigger.labelEn
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = palette.textSecondary
                                 )
                                 Text(
-                                    text = "Condition: ${rule.conditionText}",
+                                    text = stringResource(R.string.auto_condition_prefix, rule.conditionText),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = palette.textMuted
                                 )
                                 Text(
-                                    text = "Action: ${if (isArabic) rule.action.labelAr else rule.action.labelEn}",
+                                    text = stringResource(
+                                        R.string.auto_action_prefix,
+                                        if (isArabic) rule.action.labelAr else rule.action.labelEn
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = palette.textSecondary
                                 )
@@ -154,7 +161,11 @@ fun AutomationScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     StatusPill(
-                                        label = if (rule.requireApproval) "Approval Required" else "Auto-Execute",
+                                        label = if (rule.requireApproval) {
+                                            stringResource(R.string.auto_approval_required_pill)
+                                        } else {
+                                            stringResource(R.string.auto_execute_pill)
+                                        },
                                         color = if (rule.requireApproval) palette.amber else palette.emerald,
                                         containerColor = if (rule.requireApproval) palette.amberContainer else palette.emeraldContainer
                                     )
@@ -267,9 +278,15 @@ private fun CreateAutomationDialog(
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp)
                 )
-                Text("Scope", style = MaterialTheme.typography.labelMedium, color = palette.gold)
+                Text(stringResource(R.string.common_scope), style = MaterialTheme.typography.labelMedium, color = palette.gold)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    item { FilterChip(selected = selectedBizId == null, onClick = { selectedBizId = null }, label = { Text("All / Personal") }) }
+                    item {
+                        FilterChip(
+                            selected = selectedBizId == null,
+                            onClick = { selectedBizId = null },
+                            label = { Text(stringResource(R.string.common_all_personal)) }
+                        )
+                    }
                     items(businesses, key = { it.id }) { biz ->
                         FilterChip(selected = selectedBizId == biz.id, onClick = { selectedBizId = biz.id }, label = { Text(biz.name) })
                     }

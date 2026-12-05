@@ -60,7 +60,7 @@ fun AgentsScreen(
                 ) {
                     if (onBack != null) {
                         IconButton(onClick = onBack, modifier = Modifier.minimumInteractiveComponentSize()) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = palette.gold)
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.common_back), tint = palette.gold)
                         }
                     }
                     Text(
@@ -144,12 +144,13 @@ fun AgentsScreen(
                     ) {
                         Column {
                             Text(
-                                text = if (agent.requireOwnerApproval) "Approval Gate: ON" else "Approval Gate: Direct",
+                                text = if (agent.requireOwnerApproval) stringResource(R.string.agent_gate_on) else stringResource(R.string.agent_gate_direct),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (agent.requireOwnerApproval) palette.amber else palette.emerald
                             )
                             Text(
-                                text = agent.lastActiveAt?.let { "Last active: ${formatTimestamp(it)}" } ?: "Never dispatched",
+                                text = agent.lastActiveAt?.let { stringResource(R.string.agent_last_active, formatTimestamp(it)) }
+                                    ?: stringResource(R.string.agent_never_dispatched),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = palette.textMuted
                             )
@@ -236,7 +237,7 @@ private fun CreateAgentDialog(
                         FilterChip(
                             selected = selectedBizId == null,
                             onClick = { selectedBizId = null },
-                            label = { Text("Personal Operator") }
+                            label = { Text(stringResource(R.string.agent_personal_operator)) }
                         )
                     }
                     items(businesses, key = { it.id }) { biz ->
@@ -253,7 +254,7 @@ private fun CreateAgentDialog(
                     label = { Text(stringResource(R.string.agent_resp_hint)) },
                     shape = RoundedCornerShape(12.dp)
                 )
-                Text("Permissions", style = MaterialTheme.typography.labelMedium, color = palette.gold)
+                Text(stringResource(R.string.agent_permissions_label), style = MaterialTheme.typography.labelMedium, color = palette.gold)
                 AgentPermission.entries.forEach { perm ->
                     val blockedForBusiness = selectedBizId != null && perm == AgentPermission.CROSS_BUSINESS_READ
                     if (!blockedForBusiness) {

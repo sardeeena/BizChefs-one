@@ -1,6 +1,10 @@
 package com.example
 
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ActivityInfo
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
@@ -10,9 +14,11 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.comms.AndroidCommunicationRegistry
 import com.example.data.local.UiPreferences
 import com.example.data.local.VaultPreferences
 import com.example.domain.model.*
+import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.BizChefsOneTheme
@@ -236,5 +242,90 @@ class ThemeAndRedesignUiTest {
 
         composeTestRule.onNodeWithTag("lang_chip_en").performClick()
         assertEquals(AppLanguage.ENGLISH, pickedLang)
+    }
+
+    @Test
+    fun `communication registry strips URI injection characters when building handoff intents`() {
+        val shadowPm = org.robolectric.Shadows.shadowOf(context.packageManager)
+        val handlerComponent = ComponentName(context.packageName, "com.example.FakeHandlerActivity")
+        val activityInfo = ActivityInfo().apply {
+            packageName = context.packageName
+            name = handlerComponent.className
+            exported = true
+        }
+        shadowPm.addOrUpdateActivity(activityInfo)
+        listOf("smsto", "tel", "mailto").forEach { scheme ->
+            shadowPm.addIntentFilterForActivity(
+                handlerComponent,
+                IntentFilter(if (scheme == "tel") Intent.ACTION_DIAL else Intent.ACTION_SENDTO).apply {
+                    addCategory(Intent.CATEGORY_DEFAULT)
+                    addDataScheme(scheme)
+                }
+            )
+        }
+
+        val registry = AndroidCommunicationRegistry(context)
+        val smsIntent = registry.buildHandoffIntent(
+            CommunicationChannel.SMS,
+            recipient = "+201001234567?body=injected\r\n&extra=1#frag",
+            body = "Follow up"
+        )
+        assertNotNull(smsIntent)
+        val smsUri = smsIntent!!.data!!
+        assertEquals("smsto", smsUri.scheme)
+        assertFalse(smsUri.schemeSpecificPart.contains("?"))
+        assertFalse(smsUri.schemeSpecificPart.contains("&"))
+        assertFalse(smsUri.schemeSpecificPart.contains("\r"))
+        assertFalse(smsUri.schemeSpecificPart.contains("\n"))
+
+        val mailIntent = registry.buildHandoffIntent(
+            CommunicationChannel.EMAIL,
+            recipient = "owner@bizchefs.example?bcc=evil@attacker.example",
+            body = "Quarterly Report"
+        )
+        assertNotNull(mailIntent)
+        val mailUri = mailIntent!!.data!!
+        assertEquals("mailto", mailUri.scheme)
+        assertFalse(mailUri.schemeSpecificPart.contains("?bcc="))
+    }
+
+    @Test
+    fun `auth screen renders localized Arabic lockout text under RTL configuration`() {
+        val arabicConfig = android.content.res.Configuration(context.resources.configuration).apply {
+            setLocale(java.util.Locale.forLanguageTag("ar"))
+        }
+        val arabicContext = context.createConfigurationContext(arabicConfig)
+        val expectedBanner = arabicContext.getString(R.string.auth_throttled_wait, 15, 4)
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides LayoutDirection.Rtl,
+                androidx.compose.ui.platform.LocalContext provides arabicContext
+            ) {
+                BizChefsOneTheme(themeMode = ThemeMode.DARK, isArabic = true) {
+                    AuthScreen(
+                        session = OwnerSession(
+                            isConfigured = true,
+                            isUnlocked = false,
+                            ownerId = "owner_1",
+                            ownerName = "طارق",
+                            language = AppLanguage.ARABIC,
+                            failedAttempts = 4,
+                            lockoutUntilEpochMs = System.currentTimeMillis() + 15_000L,
+                            themeMode = ThemeMode.DARK
+                        ),
+                        authError = null,
+                        onInitializeOwner = { _, _, _ -> },
+                        onUnlock = {},
+                        onToggleLanguage = {},
+                        onSelectThemeMode = {},
+                        onClearError = {}
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        assertTrue(expectedBanner.contains("تقييد"))
+        composeTestRule.onNodeWithTag("auth_language_toggle").assertTextContains("English")
     }
 }

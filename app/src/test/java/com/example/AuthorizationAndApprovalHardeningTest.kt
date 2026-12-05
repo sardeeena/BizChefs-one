@@ -878,4 +878,67 @@ class AuthorizationAndApprovalHardeningTest {
         assertTrue(exact.isSuccess)
         assertEquals(1999L, repository.financialRecordsFlow.first().first().amountCents)
     }
+
+    @Test
+    fun `personal operator queues approval with OPERATOR audit actor and executes cleanly`() = runTest {
+        repository.initializeOwner("Tariq", "", "4821").getOrThrow()
+        val personalOperator = repository.agentsFlow.first().first { it.isPersonalOperator }
+
+        val approval = repository.queueApprovalRequest(
+            businessId = null,
+            agent = personalOperator,
+            actionType = "CREATE_TASK",
+            summary = "Create personal executive briefing task",
+            payloadJson = """{"title":"Review personal schedule"}"""
+        )
+
+        val queuedAudit = repository.auditEventsFlow.first().firstOrNull { it.action == "APPROVAL_QUEUED" }
+        assertNotNull("Personal AI Operator must record APPROVAL_QUEUED audit event", queuedAudit)
+        assertEquals(personalOperator.id, queuedAudit!!.actorId)
+        assertEquals(UserRole.OPERATOR, queuedAudit.actorRole)
+        assertNull(queuedAudit.businessId)
+
+        assertTrue(repository.resolveApproval(approval.id, approved = true).isSuccess)
+        val tasks = repository.tasksFlow.first()
+        assertEquals(1, tasks.size)
+        assertNull(tasks.first().businessId)
+    }
+
+    @Test
+    fun `automation rejects blank idempotency key and avoids long-prefix actionId collisions`() = runTest {
+        repository.initializeOwner("Tariq", "", "4821").getOrThrow()
+        val biz = repository.createBusiness("Ops Co", "Services", "USD", "").getOrThrow()
+        val gatedRule = repository.createAutomationRule(
+            businessId = biz.id,
+            name = "Gated Long Keys",
+            trigger = AutomationTrigger.MANUAL_DISPATCH,
+            conditionText = "Always",
+            action = AutomationAction.CREATE_TASK,
+            requireApproval = true
+        ).getOrThrow()
+
+        assertTrue(
+            "Blank idempotency key must be rejected",
+            repository.executeAutomationNow(gatedRule, idempotencyKey = "   ").isFailure
+        )
+
+        val sharedPrefix = "automation_shared_prefix_longer_than_24_chars_"
+        val logA = repository.executeAutomationNow(gatedRule, idempotencyKey = "${sharedPrefix}alpha").getOrThrow()
+        val logB = repository.executeAutomationNow(gatedRule, idempotencyKey = "${sharedPrefix}beta").getOrThrow()
+
+        assertEquals(AutomationOutcome.QUEUED, logA.outcome)
+        assertEquals(AutomationOutcome.QUEUED, logB.outcome)
+        assertNotEquals(logA.id, logB.id)
+        val pendingApprovals = repository.approvalsFlow.first().filter { it.status == ApprovalStatus.PENDING }
+        assertEquals(2, pendingApprovals.size)
+        assertEquals(2, pendingApprovals.map { it.actionId }.toSet().size)
+    }
+
+    @Test
+    fun `fresh workspace exposes all 6 communication channels immediately`() = runTest {
+        repository.initializeOwner("Tariq", "", "4821").getOrThrow()
+        val comms = repository.communicationsFlow.first()
+        assertEquals(CommunicationChannel.entries.size, comms.size)
+        assertEquals(CommunicationChannel.entries.toSet(), comms.map { it.channel }.toSet())
+    }
 }

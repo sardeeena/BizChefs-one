@@ -3,10 +3,10 @@ package com.example
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.View
 import android.view.ViewTreeObserver
+import androidx.core.graphics.drawable.toDrawable
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -120,7 +120,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = barStyle
         )
         window.setBackgroundDrawable(
-            ColorDrawable(if (isDark) 0xFF10131A.toInt() else 0xFFF7F8FA.toInt())
+            (if (isDark) 0xFF10131A.toInt() else 0xFFF7F8FA.toInt()).toDrawable()
         )
     }
 

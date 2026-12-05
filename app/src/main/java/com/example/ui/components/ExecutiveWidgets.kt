@@ -613,8 +613,17 @@ fun BusinessPerformanceChartCard(
         PerformancePeriod.ALL_TIME -> stringResource(R.string.period_all_time)
     }
 
-    val chartPoints = remember(records, selectedPeriod) {
-        buildPerformanceSeries(records, selectedPeriod)
+    val dayLabels = listOf(
+        stringResource(R.string.day_mon),
+        stringResource(R.string.day_tue),
+        stringResource(R.string.day_wed),
+        stringResource(R.string.day_thu),
+        stringResource(R.string.day_fri),
+        stringResource(R.string.day_sat),
+        stringResource(R.string.day_sun)
+    )
+    val chartPoints = remember(records, selectedPeriod, dayLabels) {
+        buildPerformanceSeries(records, selectedPeriod, dayLabels)
     }
     val hasRevenueData = remember(chartPoints) { chartPoints.any { it.amountMajor > 0f } }
     val primaryCurrency = remember(records) { records.firstOrNull()?.currency ?: "USD" }
@@ -921,7 +930,8 @@ fun QuickActionTile(
 
 private fun buildPerformanceSeries(
     records: List<FinancialRecord>,
-    period: PerformancePeriod
+    period: PerformancePeriod,
+    dayLabels: List<String>
 ): List<ChartPoint> {
     val revenueEntries = records.filter {
         it.entryType == LedgerEntryType.REVENUE || it.entryType == LedgerEntryType.INVOICE
@@ -937,13 +947,13 @@ private fun buildPerformanceSeries(
     if (scoped.isEmpty()) return emptyList()
 
     val dayOrder = listOf(
-        Calendar.MONDAY to "Mon",
-        Calendar.TUESDAY to "Tue",
-        Calendar.WEDNESDAY to "Wed",
-        Calendar.THURSDAY to "Thu",
-        Calendar.FRIDAY to "Fri",
-        Calendar.SATURDAY to "Sat",
-        Calendar.SUNDAY to "Sun"
+        Calendar.MONDAY to (dayLabels.getOrNull(0) ?: "Mon"),
+        Calendar.TUESDAY to (dayLabels.getOrNull(1) ?: "Tue"),
+        Calendar.WEDNESDAY to (dayLabels.getOrNull(2) ?: "Wed"),
+        Calendar.THURSDAY to (dayLabels.getOrNull(3) ?: "Thu"),
+        Calendar.FRIDAY to (dayLabels.getOrNull(4) ?: "Fri"),
+        Calendar.SATURDAY to (dayLabels.getOrNull(5) ?: "Sat"),
+        Calendar.SUNDAY to (dayLabels.getOrNull(6) ?: "Sun")
     )
     val sumsByDay = mutableMapOf<Int, BigDecimal>()
     val cal = Calendar.getInstance()

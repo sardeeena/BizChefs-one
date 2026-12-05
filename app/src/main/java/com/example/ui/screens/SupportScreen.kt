@@ -48,7 +48,7 @@ fun SupportScreen(
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack, modifier = Modifier.minimumInteractiveComponentSize()) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = palette.gold)
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.common_back), tint = palette.gold)
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -82,7 +82,7 @@ fun SupportScreen(
                 Text(stringResource(R.string.support_diagnostics), style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
                 Spacer(Modifier.height(8.dp))
                 DiagnosticRow(
-                    label = "Owner Vault KDF",
+                    label = stringResource(R.string.support_vault_kdf_label),
                     status = state.session.authAlgorithm.ifBlank { "PBKDF2-HMAC-SHA256-v2" },
                     color = palette.emerald,
                     bg = palette.emeraldContainer
@@ -90,14 +90,14 @@ fun SupportScreen(
                 Spacer(Modifier.height(6.dp))
                 DiagnosticRow(
                     label = stringResource(R.string.settings_mic_label),
-                    status = if (micGranted) "GRANTED" else "PROMPT ON USE",
+                    status = if (micGranted) stringResource(R.string.settings_mic_granted) else stringResource(R.string.settings_mic_prompt),
                     color = if (micGranted) palette.emerald else palette.amber,
                     bg = if (micGranted) palette.emeraldContainer else palette.amberContainer
                 )
                 Spacer(Modifier.height(6.dp))
                 DiagnosticRow(
                     label = stringResource(R.string.settings_cloud_label),
-                    status = "LOCAL MODE",
+                    status = stringResource(R.string.settings_cloud_local),
                     color = palette.cobalt,
                     bg = palette.cobaltContainer
                 )

@@ -8,9 +8,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,7 +44,7 @@ fun HomeScreen(
     onDismissNotification: (String) -> Unit
 ) {
     val palette = MaterialTheme.bizChefs
-    var selectedPeriod by remember { mutableStateOf(PerformancePeriod.THIS_MONTH) }
+    var selectedPeriod by rememberSaveable { mutableStateOf(PerformancePeriod.THIS_MONTH) }
     var showCreateBusiness by remember { mutableStateOf(false) }
     var showCreateTask by remember { mutableStateOf(false) }
     var showLogLedger by remember { mutableStateOf(false) }
@@ -129,9 +131,9 @@ fun HomeScreen(
                         title = stringResource(R.string.home_kpi_tasks),
                         value = openTasksCount.toString(),
                         subLabel = if (completedTasksCount > 0) {
-                            stringResource(R.string.home_kpi_tasks_done, completedTasksCount)
+                            pluralStringResource(R.plurals.home_kpi_tasks_done, completedTasksCount, completedTasksCount)
                         } else {
-                            stringResource(R.string.home_kpi_tasks_total, state.scopedTasks.size)
+                            pluralStringResource(R.plurals.home_kpi_tasks_total, state.scopedTasks.size, state.scopedTasks.size)
                         },
                         icon = Icons.Outlined.DateRange,
                         iconTint = palette.cobalt,
@@ -145,7 +147,7 @@ fun HomeScreen(
                         title = stringResource(R.string.home_kpi_revenue),
                         value = revenueSummary.first,
                         subLabel = if (revenueSummary.second > 0) {
-                            stringResource(R.string.home_kpi_entries_count, revenueSummary.second)
+                            pluralStringResource(R.plurals.home_kpi_entries_count, revenueSummary.second, revenueSummary.second)
                         } else {
                             stringResource(R.string.home_kpi_no_entries)
                         },
@@ -166,7 +168,7 @@ fun HomeScreen(
                     SummaryMetricCard(
                         title = stringResource(R.string.home_kpi_businesses),
                         value = activeBusinessesCount.toString(),
-                        subLabel = stringResource(R.string.home_kpi_agents_count, activeAgentsCount),
+                        subLabel = pluralStringResource(R.plurals.home_kpi_agents_count, activeAgentsCount, activeAgentsCount),
                         icon = Icons.Outlined.Group,
                         iconTint = palette.amber,
                         iconBackground = palette.amberContainer,
@@ -460,7 +462,7 @@ fun HomeScreen(
                                         onClick = { onDismissNotification(notif.id) },
                                         modifier = Modifier.minimumInteractiveComponentSize()
                                     ) {
-                                        Icon(Icons.Outlined.Done, contentDescription = "Dismiss", tint = palette.emerald)
+                                        Icon(Icons.Outlined.Done, contentDescription = stringResource(R.string.common_dismiss), tint = palette.emerald)
                                     }
                                 }
                             }

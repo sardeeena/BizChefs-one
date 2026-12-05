@@ -1,8 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="obsidian_black">#FF10131A</color>
-    <color name="charcoal_surface">#FF1B202B</color>
     <color name="light_background">#FFF7F8FA</color>
-    <color name="champagne_gold">#FFD39E36</color>
-    <color name="soft_ivory">#FFF8FAFC</color>
 </resources>

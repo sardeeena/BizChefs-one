@@ -5,9 +5,17 @@
 -keep @androidx.room.Entity class *
 -keep @androidx.room.Dao interface *
 
-# Preserve Domain & Security Models
+# Preserve Domain, Security & Local Models
 -keep class com.example.domain.model.** { *; }
 -keep class com.example.data.local.** { *; }
+-keep class com.example.security.** { *; }
+
+# Preserve AndroidX Navigation, Lifecycle, and DataStore reflection/constructors
+-keepclassmembers class * extends androidx.lifecycle.ViewModel {
+    <init>(...);
+}
+-keepnames class androidx.navigation.** { *; }
+-keepclassmembers class * implements androidx.datastore.core.Serializer { *; }
 
 # Keep stack trace line numbers for diagnostics (without exposing secrets)
 -keepattributes SourceFile,LineNumberTable

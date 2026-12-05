@@ -102,7 +102,7 @@ fun AssistantScreen(
                     IconButton(onClick = onBack, modifier = Modifier.minimumInteractiveComponentSize()) {
                         Icon(
                             Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = "Back",
+                            contentDescription = stringResource(R.string.common_back),
                             tint = palette.gold
                         )
                     }
@@ -117,7 +117,8 @@ fun AssistantScreen(
                         text = state.selectedAgent?.let { agent ->
                             if (agent.isPersonalOperator) stringResource(R.string.assistant_scope_personal)
                             else {
-                                val bizName = businesses.firstOrNull { it.id == agent.businessId }?.name ?: "Business"
+                                val bizName = businesses.firstOrNull { it.id == agent.businessId }?.name
+                                    ?: stringResource(R.string.assistant_business_fallback)
                                 "${stringResource(R.string.assistant_scope_business)} • $bizName"
                             }
                         } ?: "",
@@ -215,7 +216,7 @@ fun AssistantScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(err, style = MaterialTheme.typography.bodySmall, color = palette.textPrimary, modifier = Modifier.weight(1f))
-                TextButton(onClick = onDismissError) { Text("OK", color = palette.gold) }
+                TextButton(onClick = onDismissError) { Text(stringResource(R.string.common_ok), color = palette.gold) }
             }
             Spacer(Modifier.height(6.dp))
         }
@@ -418,7 +419,7 @@ private fun AssistantMessageBubble(
                         StatusPill(label = kindLabel, color = kindColor, containerColor = kindContainer)
                         IconButton(
                             onClick = onSpeak,
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Outlined.VolumeUp,

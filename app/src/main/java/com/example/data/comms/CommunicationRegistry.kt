@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import androidx.core.net.toUri
 import com.example.data.local.ChannelConfigEntity
 import com.example.domain.model.CommunicationChannel
 import com.example.domain.model.CommunicationIntegration
@@ -35,6 +36,18 @@ class AndroidCommunicationRegistry(private val context: Context) {
 
     fun buildHandoffIntent(channel: CommunicationChannel, recipient: String? = null, body: String? = null): Intent? =
         providers.firstOrNull { it.channel == channel }?.buildNativeHandoffIntent(recipient, body)
+
+    private fun sanitizeUriOpaquePart(raw: String?): String {
+        if (raw.isNullOrBlank()) return ""
+        return raw.trim()
+            .filter { ch -> ch != '\r' && ch != '\n' && ch != '?' && ch != '&' && ch != '#' && !ch.isISOControl() }
+            .take(128)
+    }
+
+    private fun buildOpaqueSchemeUri(scheme: String, recipient: String?): Uri {
+        val clean = sanitizeUriOpaquePart(recipient)
+        return if (clean.isEmpty()) "$scheme:".toUri() else Uri.fromParts(scheme, clean, null)
+    }
 
     private fun isPackageInstalled(packageName: String): Boolean {
         return try {
@@ -73,7 +86,8 @@ class AndroidCommunicationRegistry(private val context: Context) {
                 else ->
                     "External transport requires server-side webhook/API adapter (not yet implemented)."
             }
-            val handoffAvailable = installed || fallbackWebUri != null
+            val handoffAvailable = installed ||
+                (fallbackWebUri != null && canResolveIntent(Intent(Intent.ACTION_VIEW, fallbackWebUri.toUri())))
             return CommunicationIntegration(
                 channel = channel,
                 status = status,
@@ -93,9 +107,10 @@ class AndroidCommunicationRegistry(private val context: Context) {
                 }
             }
             return fallbackWebUri?.let { base ->
-                Intent(Intent.ACTION_VIEW, Uri.parse(base)).apply {
+                val intent = Intent(Intent.ACTION_VIEW, base.toUri()).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
+                if (canResolveIntent(intent)) intent else null
             }
         }
     }
@@ -104,7 +119,7 @@ class AndroidCommunicationRegistry(private val context: Context) {
         override val channel = CommunicationChannel.SMS
 
         override fun inspectStatus(config: ChannelConfigEntity?): CommunicationIntegration {
-            val handlerAvailable = canResolveIntent(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")))
+            val handlerAvailable = canResolveIntent(Intent(Intent.ACTION_SENDTO, "smsto:".toUri()))
             val account = config?.configuredAccount.orEmpty()
             val status = if (config?.connected == true) {
                 IntegrationStatus.PERMISSION_REQUIRED
@@ -128,9 +143,8 @@ class AndroidCommunicationRegistry(private val context: Context) {
         }
 
         override fun buildNativeHandoffIntent(recipient: String?, draftBody: String?): Intent? {
-            val target = recipient?.trim().orEmpty()
-            val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$target")).apply {
-                if (!draftBody.isNullOrBlank()) putExtra("sms_body", draftBody)
+            val intent = Intent(Intent.ACTION_SENDTO, buildOpaqueSchemeUri("smsto", recipient)).apply {
+                if (!draftBody.isNullOrBlank()) putExtra("sms_body", draftBody.take(1000))
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             return if (canResolveIntent(intent)) intent else null
@@ -141,7 +155,7 @@ class AndroidCommunicationRegistry(private val context: Context) {
         override val channel = CommunicationChannel.PHONE_CALLS
 
         override fun inspectStatus(config: ChannelConfigEntity?): CommunicationIntegration {
-            val dialerAvailable = canResolveIntent(Intent(Intent.ACTION_DIAL, Uri.parse("tel:")))
+            val dialerAvailable = canResolveIntent(Intent(Intent.ACTION_DIAL, "tel:".toUri()))
             val account = config?.configuredAccount.orEmpty()
             val status = when {
                 config?.connected == true && dialerAvailable -> IntegrationStatus.CONNECTED
@@ -165,8 +179,7 @@ class AndroidCommunicationRegistry(private val context: Context) {
         }
 
         override fun buildNativeHandoffIntent(recipient: String?, draftBody: String?): Intent? {
-            val number = recipient?.trim().orEmpty()
-            val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")).apply {
+            val intent = Intent(Intent.ACTION_DIAL, buildOpaqueSchemeUri("tel", recipient)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             return if (canResolveIntent(intent)) intent else null
@@ -177,7 +190,7 @@ class AndroidCommunicationRegistry(private val context: Context) {
         override val channel = CommunicationChannel.EMAIL
 
         override fun inspectStatus(config: ChannelConfigEntity?): CommunicationIntegration {
-            val mailAvailable = canResolveIntent(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")))
+            val mailAvailable = canResolveIntent(Intent(Intent.ACTION_SENDTO, "mailto:".toUri()))
             val account = config?.configuredAccount.orEmpty()
             val status = when {
                 config?.connected == true && account.isNotBlank() && mailAvailable -> IntegrationStatus.CONNECTED
@@ -201,9 +214,8 @@ class AndroidCommunicationRegistry(private val context: Context) {
         }
 
         override fun buildNativeHandoffIntent(recipient: String?, draftBody: String?): Intent? {
-            val address = recipient?.trim().orEmpty()
-            val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$address")).apply {
-                if (!draftBody.isNullOrBlank()) putExtra(Intent.EXTRA_TEXT, draftBody)
+            val intent = Intent(Intent.ACTION_SENDTO, buildOpaqueSchemeUri("mailto", recipient)).apply {
+                if (!draftBody.isNullOrBlank()) putExtra(Intent.EXTRA_TEXT, draftBody.take(4000))
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             return if (canResolveIntent(intent)) intent else null

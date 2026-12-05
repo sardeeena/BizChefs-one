@@ -2,50 +2,43 @@
 
 ## Purpose
 
-Room's generated v3 schema uses single-column foreign keys. Those keys prove that referenced rows exist, but by themselves they do not prove that related records belong to the same owner or business scope. The runtime guards in `BizChefsDatabase.INTEGRITY_CALLBACK` close the most important gaps without rebuilding tables or rewriting user data.
+Room's generated v4 schema uses single-column foreign keys. Those keys prove that referenced parent rows exist, but by themselves they do not prove that related records share the same owner, scope, or immutability rules—especially on tables where `ownerId` remains nullable solely to preserve unattributable historical v1–v3 records. The runtime guards in `BizChefsDatabase.INTEGRITY_CALLBACK` enforce 42 SQLite triggers without discarding historical rows.
 
 ## Installation lifecycle
 
-- The callback installs guards on both fresh database creation and every database open.
-- Guard installation uses `CREATE TRIGGER IF NOT EXISTS`, so it is repeatable and safe for existing v3 databases. The previous conditional business-owner trigger is explicitly dropped before the new immutable-owner trigger is installed, so already-opened v3 databases receive the stronger rule on their next open.
+- The callback installs all 42 triggers on both fresh database creation and every database open.
+- Guard installation uses `CREATE TRIGGER IF NOT EXISTS`, so it is repeatable and safe for existing databases. Legacy conditional triggers (`trg_businesses_owner_change_scope_guard`, prior `trg_automation_logs_idempotency_*`) are explicitly dropped before installing the stricter owner-immutability and owner-scoped idempotency triggers.
 - Foreign-key enforcement remains enabled with `PRAGMA foreign_keys = ON` in `onOpen`, outside Room migration transactions.
-- No Room entity, column, index, identity hash, or schema version is changed by these triggers. The Room schema remains v3.
+- `BizChefsDatabase.INTEGRITY_CALLBACK` is also parsed verbatim by `scripts/generate_fresh_install_v4.py` to generate `database/fresh_install_v4.sql`.
 - Do not remove the callback or bypass it in production database builders.
 
 ## Enforced invariants
 
 | Table | Invariant |
 |---|---|
-| `businesses` | `ownerId` is immutable after creation. The app has no business-transfer workflow; blocking ownership changes prevents all attached business data from being silently transferred to another owner, including when no agent rows exist. Currency values must be one of the explicitly supported codes (`USD`, `EGP`, `AED`, `SAR`, `EUR`, `GBP`, `KWD`, `JPY`), with validation on insert and currency change. |
-| `ai_agents` | A business-scoped agent's `businessId` must reference a business whose `ownerId` equals the agent's `ownerId`. Owner-level agents with `businessId = NULL` remain valid. |
-| `business_tasks` | A business-scoped assigned agent must belong to the same business as the task. An owner-level agent (`businessId = NULL`) may still be assigned to a task in any business owned by that same owner, but not another owner's business. |
-| `approval_requests` | A business-scoped agent must match the approval's business. Owner-level agents remain usable for business approvals belonging to their owner. |
-| `assistant_messages` | A business-scoped agent must match the message's business. Owner-level agent conversations may carry the active business context only for a business belonging to that agent's owner. |
-| `financial_records` | The record currency must be supported and exactly match the parent business currency. New rows require a positive amount no greater than `9,999,999,999,999` minor units and an allowed entry type (`REVENUE`, `EXPENSE`, `INVOICE`). Ledger rows are append-only; updates and deletes are rejected. A business currency cannot be changed while existing ledger rows use another currency. |
-| `audit_events` | Audit rows are append-only; updates and deletes are rejected. |
-| `automation_logs` | A log's business must exactly match its automation rule's business, including NULL owner-level scope. Logs are append-only; updates/deletes are rejected, and a rule with logs cannot be deleted, so cascade deletion cannot erase idempotency history. |
-| `automation_logs.idempotencyKey` | New keys must be nonblank and globally unique across all automation rules, matching `findLogByIdempotencyKey` semantics. Updates cannot introduce duplicate keys. |
+| `businesses` | `ownerId` is immutable after creation (`trg_businesses_owner_immutable`). Currency values must be one of `USD`, `EGP`, `AED`, `SAR`, `EUR`, `GBP`, `KWD`, `JPY`. |
+| `ai_agents` | A business-scoped agent's `businessId` must reference a business whose `ownerId` equals the agent's `ownerId`. Owner-level agents (`businessId = NULL`) remain valid. |
+| `business_tasks` | Assigned agent business scope must match task business/owner (`trg_business_tasks_agent_scope_*`). New/updated rows require non-null valid `ownerId` matching business/agent parents; `ownerId` is immutable (`trg_business_tasks_owner_guard_*`). |
+| `approval_requests` | A business-scoped agent must match the approval's business, and personal agents cannot approve another owner's business actions. |
+| `assistant_messages` | Business/agent scopes must agree, and `ownerId` must be non-null, valid, immutable, and agree with referenced agent/business parents (`trg_assistant_messages_owner_guard_*`). |
+| `financial_records` | Record currency must be supported and match parent business currency; amounts must be `1..9,999,999,999,999` minor units and entry type `REVENUE`/`EXPENSE`/`INVOICE`. Ledger rows are append-only (`UPDATE`/`DELETE` rejected); business currency cannot change while ledger rows use another currency. |
+| `notifications` | New/updated rows require valid non-null `ownerId` matching any referenced business, and `ownerId` is immutable (`trg_notifications_owner_guard_*`). |
+| `audit_events` | Audit rows are append-only (`UPDATE`/`DELETE` rejected). New rows require valid non-null `ownerId` matching any referenced business, plus exact `OWNER` (`actorId == ownerId`) or `OPERATOR` (owned agent within matching scope) provenance (`trg_audit_events_owner_guard_*`). |
+| `automation_rules` | New/updated rows require valid non-null `ownerId` matching any referenced business, and `ownerId` is immutable (`trg_automation_rules_owner_guard_*`). |
+| `automation_logs` | Log `businessId` must match `automation_rules.businessId`, `ownerId` must match the rule/business and remain immutable, logs are append-only, and rules with execution history cannot be deleted (`trg_automation_rules_preserve_logs_delete`). |
+| `automation_logs.idempotencyKey` | New keys must be nonblank and unique within `ownerId` (`trg_automation_logs_idempotency_*`). |
+| `channel_configs` | New/updated rows require valid non-null `ownerId` and immutable ownership (`trg_channel_configs_owner_guard_*`). |
+| `legacy_quarantine` | Any non-null `ownerId` must reference an existing `owner_workspaces.ownerId`, and `ownerId` is immutable once set (`trg_legacy_quarantine_owner_*`). |
 
 ## Historical-data safety
 
-Installing a trigger does not rewrite, delete, or silently repair existing rows. In particular, if an older database already contains duplicate idempotency keys or cross-scope rows, those historical rows remain untouched. New invalid writes are rejected. Before considering any cleanup or stricter table-level unique index, inspect the actual local database data and define an explicit preservation/quarantine policy; never assume test data or discard history.
+Installing triggers does not rewrite, delete, or silently repair existing rows. Historical ambiguous rows with `ownerId = NULL` or duplicate historical keys remain preserved untouched on disk while remaining hidden from owner-scoped repository queries. New invalid writes are rejected.
 
 The migration system remains non-destructive. No destructive fallback, database reset, or schema rebuild is introduced by this guard layer.
 
 ## Verification
 
-`DatabaseScopeInvariantTest` covers:
-- Rejecting an AI agent linked to another owner's business.
-- Rejecting task, approval, and assistant-message links that cross a business-scoped agent boundary.
-- Preserving owner-level-agent behavior across the same owner's businesses while rejecting another owner's businesses.
-- Rejecting financial records whose currency does not match the business currency.
-- Rejecting automation logs whose business does not match their rule.
-- Enforcing global idempotency keys across different rules and rejecting blank keys.
-- Rejecting automation-log updates/deletes, including rule deletion that would cascade into its log history.
-- Rejecting updates/deletes to financial and audit history, and rejecting a currency change that would invalidate existing ledger rows.
-- Installing guards on an already-existing database without deleting historical duplicate log rows.
-
-The test also runs SQLite `foreign_key_check` and `integrity_check`.
+`DatabaseScopeInvariantTest` and `DatabaseMigrationAndIntegrityTest` cover cross-owner isolation, owner immutability, append-only ledger/audit/log preservation, currency enforcement, owner-scoped idempotency, blank key rejection, and repeated database opens, alongside `PRAGMA foreign_key_check` and `PRAGMA integrity_check`.
 
 ## Important boundary
 

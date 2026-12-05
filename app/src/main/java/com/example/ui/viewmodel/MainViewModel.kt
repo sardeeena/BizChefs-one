@@ -117,11 +117,15 @@ class MainViewModel(
         _authError.value = null
     }
 
+    private fun localized(en: String, ar: String): String =
+        if (uiState.value.session.language == AppLanguage.ARABIC) ar else en
+
     fun initializeOwner(name: String, email: String, pin: String) {
         viewModelScope.launch {
             val result = repository.initializeOwner(name, email, pin)
             if (result.isFailure) {
-                _authError.value = result.exceptionOrNull()?.message ?: "Failed to initialize workspace."
+                _authError.value = result.exceptionOrNull()?.message
+                    ?: localized("Failed to initialize workspace.", "تعذر تهيئة مساحة العمل.")
             } else {
                 _authError.value = null
             }
@@ -134,22 +138,44 @@ class MainViewModel(
                 is UnlockOutcome.Success -> {
                     _authError.value = null
                     if (outcome.migratedFromLegacy) {
-                        _statusMessage.value = "Security upgraded to PBKDF2-HMAC-SHA256."
+                        _statusMessage.value = localized(
+                            "Security upgraded to PBKDF2-HMAC-SHA256.",
+                            "تمت ترقية الأمان إلى PBKDF2-HMAC-SHA256."
+                        )
                     }
                 }
                 is UnlockOutcome.InvalidPin -> {
                     _authError.value = if (outcome.lockoutAppliedMs > 0L) {
-                        "Too many failed attempts. Locked for ${outcome.lockoutAppliedMs / 1000}s."
+                        val secs = outcome.lockoutAppliedMs / 1000
+                        localized(
+                            "Too many failed attempts. Locked for ${secs}s.",
+                            "محاولات فاشلة كثيرة. تم القفل لمدة ${secs} ثانية."
+                        )
                     } else {
-                        "Invalid Owner passcode (${outcome.remainingBeforeLockout} attempt(s) before cooldown)."
+                        localized(
+                            "Invalid Owner passcode (${outcome.remainingBeforeLockout} attempt(s) before cooldown).",
+                            "رمز المالك غير صحيح (متبقي ${outcome.remainingBeforeLockout} محاولة قبل القفل المؤقت)."
+                        )
                     }
                 }
                 is UnlockOutcome.LockedOut -> {
                     val secs = ((outcome.remainingMs + 999L) / 1000L).coerceAtLeast(1L)
-                    _authError.value = "Vault temporarily locked. Try again in ${secs}s."
+                    _authError.value = localized(
+                        "Vault temporarily locked. Try again in ${secs}s.",
+                        "تم قفل الخزنة مؤقتاً. حاول مجدداً بعد ${secs} ثانية."
+                    )
                 }
                 UnlockOutcome.NotConfigured -> {
-                    _authError.value = "Owner workspace is not configured yet."
+                    _authError.value = localized(
+                        "Owner workspace is not configured yet.",
+                        "لم يتم إعداد مساحة عمل المالك بعد."
+                    )
+                }
+                UnlockOutcome.VaultIntegrityError -> {
+                    _authError.value = localized(
+                        "Security vault cannot be decrypted on this device. Keystore verification failed.",
+                        "تعذر فك تشفير خزنة الأمان على هذا الجهاز. فشل التحقق من مخزن المفاتيح."
+                    )
                 }
             }
         }
@@ -196,7 +222,11 @@ class MainViewModel(
     fun setInactivityTimeoutMs(timeoutMs: Long) {
         viewModelScope.launch {
             repository.setInactivityTimeoutMs(timeoutMs)
-            _statusMessage.value = "Auto-lock timeout updated (${timeoutMs / 60_000L}m)."
+            val mins = timeoutMs / 60_000L
+            _statusMessage.value = localized(
+                "Auto-lock timeout updated (${mins}m).",
+                "تم تحديث مهلة القفل التلقائي (${mins} د)."
+            )
         }
     }
 
@@ -216,8 +246,8 @@ class MainViewModel(
         viewModelScope.launch {
             val res = repository.createBusiness(name, industry, currency, description)
             _statusMessage.value = res.fold(
-                onSuccess = { biz -> "Business '${biz.name}' created." },
-                onFailure = { err -> err.message ?: "Unable to create business." }
+                onSuccess = { biz -> localized("Business '${biz.name}' created.", "تم إنشاء شركة «${biz.name}».") },
+                onFailure = { err -> err.message ?: localized("Unable to create business.", "تعذر إنشاء الشركة.") }
             )
         }
     }
@@ -226,8 +256,13 @@ class MainViewModel(
         viewModelScope.launch {
             val res = repository.deactivateBusiness(businessId)
             _statusMessage.value = res.fold(
-                onSuccess = { "Business deactivated while preserving ledger & audit history." },
-                onFailure = { err -> err.message ?: "Unable to deactivate business." }
+                onSuccess = {
+                    localized(
+                        "Business deactivated while preserving ledger & audit history.",
+                        "تم تعطيل الشركة مع الحفاظ على السجل المالي وسجل التدقيق."
+                    )
+                },
+                onFailure = { err -> err.message ?: localized("Unable to deactivate business.", "تعذر تعطيل الشركة.") }
             )
         }
     }
@@ -242,8 +277,8 @@ class MainViewModel(
         viewModelScope.launch {
             val res = repository.addBusinessMember(businessId, fullName, email, role, canApprove)
             _statusMessage.value = res.fold(
-                onSuccess = { "Member added to business workspace." },
-                onFailure = { err -> err.message ?: "Unable to add member." }
+                onSuccess = { localized("Member added to business workspace.", "تمت إضافة العضو إلى مساحة الشركة.") },
+                onFailure = { err -> err.message ?: localized("Unable to add member.", "تعذر إضافة العضو.") }
             )
         }
     }
@@ -259,8 +294,8 @@ class MainViewModel(
         viewModelScope.launch {
             val res = repository.createAiAgent(businessId, name, role, responsibilities, permissions, requireApproval)
             _statusMessage.value = res.fold(
-                onSuccess = { agent -> "AI Employee '${agent.name}' created." },
-                onFailure = { err -> err.message ?: "Unable to create AI agent." }
+                onSuccess = { agent -> localized("AI Employee '${agent.name}' created.", "تم إنشاء موظف الذكاء «${agent.name}».") },
+                onFailure = { err -> err.message ?: localized("Unable to create AI agent.", "تعذر إنشاء وكيل الذكاء.") }
             )
         }
     }
@@ -282,8 +317,8 @@ class MainViewModel(
         viewModelScope.launch {
             val res = repository.createTask(businessId, assignedAgentId, title, notes, priority)
             _statusMessage.value = res.fold(
-                onSuccess = { "Task created." },
-                onFailure = { err -> err.message ?: "Unable to create task." }
+                onSuccess = { localized("Task created.", "تم إنشاء المهمة.") },
+                onFailure = { err -> err.message ?: localized("Unable to create task.", "تعذر إنشاء المهمة.") }
             )
         }
     }
@@ -305,8 +340,11 @@ class MainViewModel(
         viewModelScope.launch {
             val res = repository.resolveApproval(approvalId, approved)
             _statusMessage.value = res.fold(
-                onSuccess = { if (approved) "Action approved and executed." else "Action rejected." },
-                onFailure = { err -> err.message ?: "Unable to resolve approval." }
+                onSuccess = {
+                    if (approved) localized("Action approved and executed.", "تمت الموافقة وتنفيذ الإجراء.")
+                    else localized("Action rejected.", "تم رفض الإجراء.")
+                },
+                onFailure = { err -> err.message ?: localized("Unable to resolve approval.", "تعذر البت في طلب الموافقة.") }
             )
         }
     }
@@ -321,8 +359,8 @@ class MainViewModel(
         viewModelScope.launch {
             val res = repository.logFinancialRecord(businessId, entryType, title, amountText, currency)
             _statusMessage.value = res.fold(
-                onSuccess = { "Verified ledger entry recorded." },
-                onFailure = { err -> err.message ?: "Unable to record entry." }
+                onSuccess = { localized("Verified ledger entry recorded.", "تم تسجيل القيد المالي الموثق.") },
+                onFailure = { err -> err.message ?: localized("Unable to record entry.", "تعذر تسجيل القيد.") }
             )
         }
     }
@@ -338,8 +376,8 @@ class MainViewModel(
         viewModelScope.launch {
             val res = repository.createAutomationRule(businessId, name, trigger, conditionText, action, requireApproval)
             _statusMessage.value = res.fold(
-                onSuccess = { "Automation '${it.name}' saved." },
-                onFailure = { err -> err.message ?: "Unable to save automation." }
+                onSuccess = { localized("Automation '${it.name}' saved.", "تم حفظ الأتمتة «${it.name}».") },
+                onFailure = { err -> err.message ?: localized("Unable to save automation.", "تعذر حفظ الأتمتة.") }
             )
         }
     }
@@ -356,7 +394,7 @@ class MainViewModel(
             val res = repository.executeAutomationNow(rule)
             _statusMessage.value = res.fold(
                 onSuccess = { it.message },
-                onFailure = { err -> err.message ?: "Automation dispatch failed." }
+                onFailure = { err -> err.message ?: localized("Automation dispatch failed.", "تعذر تشغيل الأتمتة.") }
             )
         }
     }
@@ -364,9 +402,10 @@ class MainViewModel(
     fun saveChannelConfig(channel: CommunicationChannel, account: String, connected: Boolean) {
         viewModelScope.launch {
             val res = repository.saveChannelConfig(channel, account, connected)
+            val title = if (uiState.value.session.language == AppLanguage.ARABIC) channel.titleAr else channel.titleEn
             _statusMessage.value = res.fold(
-                onSuccess = { "${channel.titleEn} configuration updated." },
-                onFailure = { err -> err.message ?: "Unable to update channel configuration." }
+                onSuccess = { localized("$title configuration updated.", "تم تحديث إعدادات $title.") },
+                onFailure = { err -> err.message ?: localized("Unable to update channel configuration.", "تعذر تحديث إعدادات القناة.") }
             )
         }
     }
@@ -374,7 +413,11 @@ class MainViewModel(
     fun recordNativeHandoffLaunched(channel: CommunicationChannel) {
         viewModelScope.launch {
             repository.recordNativeHandoffLaunched(channel)
-            _statusMessage.value = "${channel.titleEn} composer opened (delivery unconfirmed by local app)."
+            val title = if (uiState.value.session.language == AppLanguage.ARABIC) channel.titleAr else channel.titleEn
+            _statusMessage.value = localized(
+                "$title composer opened (delivery unconfirmed by local app).",
+                "تم فتح تطبيق $title (التسليم غير مؤكد من التطبيق المحلي)."
+            )
         }
     }
 

@@ -58,7 +58,7 @@ fun CommunicationsScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (onBack != null) {
                     IconButton(onClick = onBack, modifier = Modifier.minimumInteractiveComponentSize()) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = palette.gold)
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.common_back), tint = palette.gold)
                     }
                 }
                 Column(modifier = Modifier.weight(1f)) {
@@ -128,7 +128,7 @@ fun CommunicationsScreen(
                 Spacer(Modifier.height(8.dp))
                 if (item.configuredAccount.isNotBlank()) {
                     Text(
-                        text = "Configured Target: ${item.configuredAccount}",
+                        text = stringResource(R.string.comms_configured_target, item.configuredAccount),
                         style = MaterialTheme.typography.labelMedium,
                         color = palette.gold
                     )
@@ -137,10 +137,10 @@ fun CommunicationsScreen(
                 if (item.lastDispatchState != null) {
                     StatusPill(
                         label = when (item.lastDispatchState) {
-                            MessageDispatchState.PREPARED -> "Handoff: Prepared (Delivery Unconfirmed)"
-                            MessageDispatchState.SENT -> "Sent"
-                            MessageDispatchState.DELIVERED -> "Delivered"
-                            MessageDispatchState.FAILED -> "Failed"
+                            MessageDispatchState.PREPARED -> stringResource(R.string.comms_dispatch_prepared)
+                            MessageDispatchState.SENT -> stringResource(R.string.comms_dispatch_sent)
+                            MessageDispatchState.DELIVERED -> stringResource(R.string.comms_dispatch_delivered)
+                            MessageDispatchState.FAILED -> stringResource(R.string.comms_dispatch_failed)
                         },
                         color = palette.cobalt,
                         containerColor = palette.cobaltContainer
@@ -154,6 +154,9 @@ fun CommunicationsScreen(
                 )
 
                 Spacer(Modifier.height(10.dp))
+                val channelDisplayName = if (isArabic) item.channel.titleAr else item.channel.titleEn
+                val launchFailedMsg = stringResource(R.string.comms_launch_failed)
+                val noNativeHandlerMsg = stringResource(R.string.comms_no_native_handler, channelDisplayName)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(
                         onClick = { editingIntegration = item },
@@ -175,10 +178,10 @@ fun CommunicationsScreen(
                                         onNativeHandoffLaunched(item.channel)
                                         handoffError = null
                                     } catch (e: Exception) {
-                                        handoffError = e.localizedMessage ?: "Unable to launch app."
+                                        handoffError = e.localizedMessage ?: launchFailedMsg
                                     }
                                 } else {
-                                    handoffError = "No native Android handler available for ${item.channel.titleEn}."
+                                    handoffError = noNativeHandlerMsg
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(
@@ -198,23 +201,24 @@ fun CommunicationsScreen(
     editingIntegration?.let { integration ->
         var account by remember(integration) { mutableStateOf(integration.configuredAccount) }
         var enabled by remember(integration) { mutableStateOf(integration.status != IntegrationStatus.NOT_CONNECTED) }
+        val dialogChannelName = if (isArabic) integration.channel.titleAr else integration.channel.titleEn
         AlertDialog(
             onDismissRequest = { editingIntegration = null },
             containerColor = palette.card,
-            title = { Text("${integration.channel.titleEn} Settings", color = palette.textPrimary) },
+            title = { Text(stringResource(R.string.comms_dialog_title, dialogChannelName), color = palette.textPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = account,
                         onValueChange = { account = it },
-                        label = { Text("Phone / Handle / Email Address") },
+                        label = { Text(stringResource(R.string.comms_account_hint)) },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp)
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Switch(checked = enabled, onCheckedChange = { enabled = it })
                         Spacer(Modifier.width(8.dp))
-                        Text("Mark integration ready for native handoff", style = MaterialTheme.typography.bodySmall, color = palette.textPrimary)
+                        Text(stringResource(R.string.comms_ready_handoff_toggle), style = MaterialTheme.typography.bodySmall, color = palette.textPrimary)
                     }
                 }
             },

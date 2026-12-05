@@ -169,15 +169,19 @@ fun SettingsScreen(
                             Text(state.session.ownerEmail, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
                         }
                     }
+                    val isArabic = state.session.language == AppLanguage.ARABIC
                     StatusPill(
-                        label = state.session.role.titleEn,
+                        label = if (isArabic) state.session.role.titleAr else state.session.role.titleEn,
                         color = palette.gold,
                         containerColor = palette.goldContainer
                     )
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    text = "Local Vault KDF: ${state.session.authAlgorithm.ifBlank { "PBKDF2-HMAC-SHA256-v2" }}",
+                    text = stringResource(
+                        R.string.settings_vault_kdf,
+                        state.session.authAlgorithm.ifBlank { "PBKDF2-HMAC-SHA256-v2" }
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = palette.emerald
                 )
@@ -242,7 +246,7 @@ fun SettingsScreen(
                 ) {
                     Text(stringResource(R.string.settings_mic_label), style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
                     StatusPill(
-                        label = if (micGranted) "GRANTED" else "PROMPT ON USE",
+                        label = if (micGranted) stringResource(R.string.settings_mic_granted) else stringResource(R.string.settings_mic_prompt),
                         color = if (micGranted) palette.emerald else palette.amber,
                         containerColor = if (micGranted) palette.emeraldContainer else palette.amberContainer
                     )
@@ -254,7 +258,7 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(stringResource(R.string.settings_cloud_label), style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
-                    StatusPill(label = "LOCAL MODE", color = palette.cobalt, containerColor = palette.cobaltContainer)
+                    StatusPill(label = stringResource(R.string.settings_cloud_local), color = palette.cobalt, containerColor = palette.cobaltContainer)
                 }
             }
         }
