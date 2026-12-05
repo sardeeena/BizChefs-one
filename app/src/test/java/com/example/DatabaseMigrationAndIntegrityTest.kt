@@ -386,12 +386,12 @@ class DatabaseMigrationAndIntegrityTest {
         legacy.close()
 
         val upgraded = Room.databaseBuilder(context, BizChefsDatabase::class.java, dbName)
-            .addMigrations(BizChefsDatabase.MIGRATION_2_3)
+            .addMigrations(BizChefsDatabase.MIGRATION_2_3, BizChefsDatabase.MIGRATION_3_4)
             .allowMainThreadQueries()
             .build()
         try {
             val db = upgraded.openHelper.writableDatabase
-            assertEquals(3, db.version)
+            assertEquals(4, db.version)
             assertNotNull(upgraded.ownerWorkspaceDao().getById("owner_v2"))
             assertEquals(1, upgraded.financialRecordDao().countForBusiness("biz_v2"))
             db.query("SELECT COUNT(*) FROM audit_events WHERE id = 'audit_v2'").use { cursor ->
