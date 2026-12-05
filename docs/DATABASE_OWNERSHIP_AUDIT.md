@@ -30,11 +30,11 @@ Do not add a second owner workspace to an existing vault without a separately de
 ## Confirmed access-boundary limitations
 
 - Task, approval, financial, notification, audit, automation, conversation, and quarantine flows include broad DAO observation methods; repository-level filtering is part of their access boundary.
-- Notification and automation update/delete SQL currently treats `businessId IS NULL` as eligible for the active owner. This is safe only under the single-owner vault assumption.
-- Global tasks with both `businessId IS NULL` and `assignedAgentId IS NULL` cannot be attributed to an owner from the row itself.
+- Room v3 notification and automation mutations now require a business owned by the active owner; null-business records cannot be mutated merely because the vault is unlocked (merged PR #26).
+- Global tasks with both `businessId IS NULL` and `assignedAgentId IS NULL` cannot be attributed to an owner from the row itself; PR #26 also hides these tasks and prevents their mutation.
 - Notifications with `businessId IS NULL` cannot be reliably attributed after a business relation is cleared unless an owner key or immutable origin relation exists.
 - Audit rows with system actors require a defined owner-attribution rule; actor strings alone are not a foreign key.
-- Channel configurations are global singleton settings by design today. If multiple owner workspaces are supported later, their intended sharing/ownership must be decided before schema changes.
+- Channel configurations remain globally keyed in Room v3. PR #26 disables their repository reads and writes until an owner-scoped v4 table is installed; the v4 migration must preserve the legacy row without assigning it to an owner.
 
 ## Safe v4 design requirements — not yet applied
 
@@ -50,6 +50,20 @@ A v4 migration must not guess the owner of an ambiguous historical row. Before i
 8. Generate the v4 Room schema using KSP; never hand-edit generated schema JSON or identity hash.
 9. Add cross-owner tests for every DAO read, insert, update, and delete path, including null/global records, conversations, audit attribution, automation idempotency, and notifications.
 10. Require PR review and green JVM + emulator/instrumented checks. Do not merge if a historical row is silently dropped, reassigned, or reinterpreted.
+
+## Post-v3 containment status (PR #26, merged)
+
+The following Room v3 fail-closed mitigations are now in `main`:
+
+- Null-business notifications are hidden and cannot be marked read through the owner-scoped mutation.
+- Null-business automation rules and logs are hidden; owner-level rules are not executable or mutable through owner-scoped rule operations.
+- Personal tasks with no business are visible/mutable only when assigned to an agent explicitly owned by the active owner. Unassigned global tasks remain inaccessible.
+- Audit events with unrecognized/system-migration actors are no longer exposed as owner-level history.
+- Channel configuration reads and writes are disabled because v3 uses a global `channelName` primary key.
+- Cross-owner approval action-ID reuse is rejected after checking the existing approval's agent owner and exact business scope.
+- Automation idempotency reuse requires a verifiable business owned by the active owner.
+
+These are containment controls, not a replacement for explicit persisted owner attribution. Legacy records remain stored; no production data was deleted or rewritten by PR #26. Channel configuration and other unowned legacy features remain unavailable pending v4.
 
 ## Current migration contract
 
