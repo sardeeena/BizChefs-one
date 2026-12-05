@@ -463,7 +463,7 @@ class BizChefsRepository(
                     status = AgentStatus.ACTIVE,
                     lastActiveAt = null,
                     createdAt = now
-                ).toEntity(session.ownerId)
+                ).toEntity()
             )
         }
     }
