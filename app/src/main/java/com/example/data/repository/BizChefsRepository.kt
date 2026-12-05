@@ -1841,7 +1841,12 @@ class BizChefsRepository(
         }
         db.withTransaction {
             val messages = db.assistantMessageDao().getByConversationForOwner(conversationKey, session.ownerId)
-            if (messages.isEmpty()) return@withTransaction
+            if (messages.isEmpty()) {
+                if (db.assistantMessageDao().hasConversationOutsideOwner(conversationKey, session.ownerId)) {
+                    throw SecurityException("Cross-tenant conversation clear denied.")
+                }
+                return@withTransaction
+            }
 
             // Never parse IDs from the conversation key: generated business IDs themselves
             // contain underscores. Derive authorization from the persisted message relations.
@@ -1952,7 +1957,11 @@ class BizChefsRepository(
     ) {
         // Pre-owner unlock failures cannot be attributed to an owner workspace; retain no
         // unowned audit row rather than making it visible to whichever owner unlocks later.
-        val ownerId = vault.sessionFlow.first().ownerId.takeIf { it.isNotBlank() } ?: return
+        val ownerId = when (actorRole) {
+            UserRole.OWNER -> actorId.takeIf { it.isNotBlank() }
+            UserRole.OPERATOR -> db.aiAgentDao().getById(actorId)?.ownerId
+            else -> null
+        } ?: return
         db.auditEventDao().insert(
             AuditEvent(
                 id = "aud_${UUID.randomUUID().toString().take(8)}",
