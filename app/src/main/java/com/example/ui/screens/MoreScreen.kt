@@ -33,6 +33,7 @@ fun MoreScreen(
     onOpenAgents: () -> Unit,
     onOpenComms: () -> Unit,
     onOpenAutomation: () -> Unit,
+    onOpenBackup: () -> Unit = {},
     onOpenSupport: () -> Unit,
     onLockSession: () -> Unit
 ) {
@@ -116,6 +117,18 @@ fun MoreScreen(
                 iconBg = palette.amberContainer,
                 onClick = onOpenAutomation,
                 testTag = "more_open_automation"
+            )
+        }
+
+        item {
+            MoreModuleCard(
+                title = stringResource(R.string.backup_title),
+                subtitle = stringResource(R.string.backup_subtitle),
+                icon = Icons.Outlined.EnhancedEncryption,
+                iconTint = palette.gold,
+                iconBg = palette.goldContainer,
+                onClick = onOpenBackup,
+                testTag = "more_open_backup"
             )
         }
 

@@ -169,6 +169,56 @@ class VaultPreferences(
         }
     }
 
+    /**
+     * Binds a clean, unconfigured installation to a restored owner workspace identity using a
+     * newly chosen destination-device PIN wrapped in the destination device's AndroidKeyStore.
+     */
+    suspend fun initializeRestoredOwner(
+        ownerId: String,
+        name: String,
+        email: String,
+        pinChars: CharArray
+    ): Result<OwnerSession> {
+        return authMutex.withLock {
+            try {
+                val existing = dataStore.data.first()
+                val alreadyConfigured = !existing[Keys.OWNER_ID].isNullOrBlank() &&
+                    (!existing[Keys.PIN_VERIFIER_SEALED].isNullOrBlank() || !existing[Keys.LEGACY_PIN_HASH].isNullOrBlank())
+                if (alreadyConfigured) {
+                    return@withLock Result.failure(
+                        IllegalStateException("Owner workspace is already initialized. Unlock your workspace to restore into it.")
+                    )
+                }
+                val cleanOwnerId = ownerId.trim()
+                require(cleanOwnerId.isNotBlank()) { "Restored backup is missing ownerId." }
+                val cleanName = name.trim().ifBlank { "Owner" }
+                val verifierRecord = PinKeyDerivator.createVerifier(
+                    pin = pinChars,
+                    iterations = pbkdf2Iterations
+                )
+                val sealedVerifier = cryptoBox.encrypt(verifierRecord.toJson())
+                val sealedEmail = cryptoBox.encrypt(email.trim())
+                val sealedLockout = cryptoBox.encrypt(LockoutState().toJson())
+
+                dataStore.edit { prefs ->
+                    prefs[Keys.OWNER_ID] = cleanOwnerId
+                    prefs[Keys.OWNER_NAME] = cleanName
+                    prefs[Keys.OWNER_EMAIL_SEALED] = sealedEmail
+                    prefs[Keys.PIN_VERIFIER_SEALED] = sealedVerifier
+                    prefs[Keys.LOCKOUT_SEALED] = sealedLockout
+                    prefs.remove(Keys.LEGACY_IS_UNLOCKED)
+                }
+                lastActivityElapsedMs = clockElapsedMs()
+                isUnlockedState.value = true
+                Result.success(sessionFlow.first())
+            } catch (e: Exception) {
+                Result.failure(e)
+            } finally {
+                pinChars.fill('\u0000')
+            }
+        }
+    }
+
     suspend fun unlockWithPin(pinChars: CharArray): UnlockOutcome {
         return authMutex.withLock {
             try {

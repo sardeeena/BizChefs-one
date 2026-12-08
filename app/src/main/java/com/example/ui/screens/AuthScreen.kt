@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -29,6 +34,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.backup.RestorePreview
+import com.example.data.backup.RestoreResult
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.OwnerSession
 import com.example.domain.model.ThemeMode
@@ -39,7 +46,10 @@ import com.example.ui.components.StatusPill
 import com.example.ui.theme.BrandGold
 import com.example.ui.theme.BrandGoldInk
 import com.example.ui.theme.bizChefs
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun AuthScreen(
@@ -49,13 +59,53 @@ fun AuthScreen(
     onUnlock: (String) -> Unit,
     onToggleLanguage: (AppLanguage) -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
-    onClearError: () -> Unit
+    onClearError: () -> Unit,
+    onBeforeSystemIntent: () -> Unit = {},
+    onInspectBackup: (suspend (ByteArray, String, String) -> Result<RestorePreview>)? = null,
+    onRestoreCleanBackup: (suspend (ByteArray, String, String, String) -> Result<RestoreResult>)? = null
 ) {
     val palette = MaterialTheme.bizChefs
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var ownerName by remember { mutableStateOf("") }
     var ownerEmail by remember { mutableStateOf("") }
     var passcode by remember { mutableStateOf("") }
     var nowEpochMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    var pickedBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var pickedFileName by remember { mutableStateOf("backup.bco") }
+    var restoreError by remember { mutableStateOf<String?>(null) }
+    var restorePreview by remember { mutableStateOf<RestorePreview?>(null) }
+    var verifiedBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var verifiedPass by remember { mutableStateOf("") }
+
+    val openBackupLauncher = if (
+        LocalActivityResultRegistryOwner.current != null &&
+        onInspectBackup != null &&
+        onRestoreCleanBackup != null
+    ) {
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.OpenDocument()
+        ) { uri: Uri? ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            scope.launch {
+                try {
+                    val (name, data) = withContext(Dispatchers.IO) {
+                        val displayName = queryDisplayName(context, uri) ?: "backup.bco"
+                        val bytes = readUriBounded(context, uri)
+                        displayName to bytes
+                    }
+                    pickedFileName = name
+                    pickedBytes = data
+                    restoreError = null
+                } catch (e: Exception) {
+                    restoreError = e.message ?: "Unable to read backup file."
+                }
+            }
+        }
+    } else {
+        null
+    }
 
     val lockoutRemainingMs = session.lockoutRemainingMs(nowEpochMs)
     val isLockedOut = session.isConfigured && lockoutRemainingMs > 0L
@@ -328,12 +378,181 @@ fun AuthScreen(
                             fontWeight = FontWeight.Bold
                         )
                     }
+                    if (!session.isConfigured && openBackupLauncher != null) {
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedButton(
+                            onClick = {
+                                onBeforeSystemIntent()
+                                openBackupLauncher.launch(arrayOf("application/octet-stream", "*/*"))
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("auth_restore_backup_btn")
+                        ) {
+                            Icon(Icons.Outlined.Restore, contentDescription = null, tint = palette.gold)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.backup_restore_auth_cta), color = palette.gold)
+                        }
+                    }
+
+                    if (!restoreError.isNullOrBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = restoreError!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.crimson
+                        )
+                    }
                 }
 
                 FirebaseNoticeBanner(
                     text = stringResource(R.string.assistant_firebase_notice)
                 )
             }
+        }
+    }
+
+    if (pickedBytes != null && onInspectBackup != null) {
+        var pass by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { pickedBytes = null },
+            containerColor = palette.card,
+            title = { Text(stringResource(R.string.backup_passphrase_title), color = palette.textPrimary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(pickedFileName, style = MaterialTheme.typography.labelMedium, color = palette.gold)
+                    OutlinedTextField(
+                        value = pass,
+                        onValueChange = { pass = it },
+                        label = { Text(stringResource(R.string.backup_passphrase_hint)) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val bytes = pickedBytes ?: return@Button
+                        val name = pickedFileName
+                        val submittedPass = pass
+                        pickedBytes = null
+                        scope.launch {
+                            val res = withContext(Dispatchers.IO) {
+                                onInspectBackup.invoke(bytes, submittedPass, name)
+                            }
+                            res.onSuccess { prev ->
+                                restorePreview = prev
+                                verifiedBytes = bytes
+                                verifiedPass = submittedPass
+                                restoreError = null
+                            }.onFailure { err ->
+                                restoreError = err.message ?: "Archive verification failed."
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandGold, contentColor = BrandGoldInk)
+                ) {
+                    Text(stringResource(R.string.common_ok))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pickedBytes = null }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            }
+        )
+    }
+
+    restorePreview?.let { preview ->
+        if (onRestoreCleanBackup != null) {
+            var newPin by remember { mutableStateOf("") }
+            var dialogErr by remember { mutableStateOf<String?>(null) }
+            AlertDialog(
+                onDismissRequest = {
+                    restorePreview = null
+                    verifiedBytes = null
+                    verifiedPass = ""
+                },
+                containerColor = palette.card,
+                title = { Text(stringResource(R.string.backup_preview_title), color = palette.textPrimary) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = stringResource(R.string.backup_preview_owner, "${preview.archiveOwnerName} (${preview.archiveOwnerId})"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.textPrimary
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.backup_preview_counts,
+                                preview.counts.totalRecords,
+                                preview.duplicateExistingIds,
+                                preview.protectedNewerFinancialRecords
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.textSecondary
+                        )
+                        OutlinedTextField(
+                            value = newPin,
+                            onValueChange = { input ->
+                                if (input.length <= 8 && input.all { it.isDigit() }) {
+                                    newPin = input
+                                    dialogErr = null
+                                }
+                            },
+                            label = { Text(stringResource(R.string.backup_new_pin_hint)) },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        dialogErr?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = palette.crimson)
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            if (newPin.length !in 4..8) {
+                                dialogErr = "Enter a 4–8 digit PIN."
+                                return@Button
+                            }
+                            val bytes = verifiedBytes ?: return@Button
+                            val pass = verifiedPass
+                            val file = pickedFileName
+                            val pinCopy = newPin
+                            restorePreview = null
+                            verifiedBytes = null
+                            verifiedPass = ""
+                            scope.launch {
+                                val res = withContext(Dispatchers.IO) {
+                                    onRestoreCleanBackup.invoke(bytes, pass, file, pinCopy)
+                                }
+                                res.onFailure { err ->
+                                    restoreError = err.message ?: "Restore failed."
+                                }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = BrandGold, contentColor = BrandGoldInk)
+                    ) {
+                        Text(stringResource(R.string.backup_confirm_restore))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        restorePreview = null
+                        verifiedBytes = null
+                        verifiedPass = ""
+                    }) {
+                        Text(stringResource(R.string.common_cancel))
+                    }
+                }
+            )
         }
     }
 }

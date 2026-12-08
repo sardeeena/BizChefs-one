@@ -55,6 +55,7 @@ object AppRoutes {
     const val AUTOMATION = "automation"
     const val AGENTS = "agents"
     const val SUPPORT = "support"
+    const val BACKUP = "backup"
 }
 
 private data class TopNavItem(
@@ -78,7 +79,8 @@ private val SECONDARY_MORE_ROUTES = setOf(
     AppRoutes.COMMS,
     AppRoutes.AUTOMATION,
     AppRoutes.AGENTS,
-    AppRoutes.SUPPORT
+    AppRoutes.SUPPORT,
+    AppRoutes.BACKUP
 )
 
 @Composable
@@ -93,7 +95,15 @@ fun BizChefsApp(
                 MainViewModel(
                     repository = container.repository,
                     commsRegistry = container.communicationRegistry,
-                    initialThemeMode = initialThemeMode
+                    initialThemeMode = initialThemeMode,
+                    backupManager = container.encryptedBackupManager,
+                    backupHistoryStore = container.backupHistoryStore,
+                    edgeAiConfigStore = container.edgeAiConfigStore,
+                    hybridAiRepository = container.hybridAiRepository,
+                    channelSecretStore = container.channelSecretStore,
+                    telegramBotClient = container.telegramBotClient,
+                    unifiedInboxStore = container.unifiedInboxStore,
+                    cloudSyncCoordinator = container.cloudSyncCoordinator
                 )
             }
         }
@@ -120,6 +130,8 @@ fun BizChefsApp(
     val isArabic = state.session.language == AppLanguage.ARABIC
     val baseContext = LocalContext.current
     val baseConfiguration = LocalConfiguration.current
+    val activityResultRegistryOwner = androidx.activity.compose.LocalActivityResultRegistryOwner.current
+    val backPressedDispatcherOwner = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current
     val locale = remember(state.session.language) { Locale.forLanguageTag(state.session.language.code) }
     val localizedContext = remember(baseContext, baseConfiguration, locale) {
         val config = Configuration(baseConfiguration)
@@ -128,11 +140,19 @@ fun BizChefsApp(
         baseContext.createConfigurationContext(config)
     }
 
-    CompositionLocalProvider(
-        LocalContext provides localizedContext,
-        LocalConfiguration provides localizedContext.resources.configuration,
-        LocalLayoutDirection provides if (isArabic) LayoutDirection.Rtl else LayoutDirection.Ltr
-    ) {
+    val providedLocals = buildList {
+        add(LocalContext provides localizedContext)
+        add(LocalConfiguration provides localizedContext.resources.configuration)
+        add(LocalLayoutDirection provides if (isArabic) LayoutDirection.Rtl else LayoutDirection.Ltr)
+        if (activityResultRegistryOwner != null) {
+            add(androidx.activity.compose.LocalActivityResultRegistryOwner provides activityResultRegistryOwner)
+        }
+        if (backPressedDispatcherOwner != null) {
+            add(androidx.activity.compose.LocalOnBackPressedDispatcherOwner provides backPressedDispatcherOwner)
+        }
+    }.toTypedArray()
+
+    CompositionLocalProvider(*providedLocals) {
         BizChefsOneTheme(
             themeMode = state.session.themeMode,
             isArabic = isArabic
@@ -145,7 +165,12 @@ fun BizChefsApp(
                     onUnlock = mainViewModel::unlockWorkspace,
                     onToggleLanguage = mainViewModel::setLanguage,
                     onSelectThemeMode = mainViewModel::setThemeMode,
-                    onClearError = mainViewModel::clearAuthError
+                    onClearError = mainViewModel::clearAuthError,
+                    onBeforeSystemIntent = mainViewModel::suppressNextBackgroundLockForSystemIntent,
+                    onInspectBackup = mainViewModel::inspectBackupArchive,
+                    onRestoreCleanBackup = { bytes, pass, file, pin ->
+                        mainViewModel.restoreBackupArchive(bytes, pass, file, pin)
+                    }
                 )
             } else {
                 key(state.session.ownerId) {
@@ -356,7 +381,11 @@ private fun AuthenticatedShell(
                             onSetLanguage = mainViewModel::setLanguage,
                             onSetInactivityTimeout = mainViewModel::setInactivityTimeoutMs,
                             onSetLockOnBackground = mainViewModel::setLockOnBackground,
-                            onLockSession = mainViewModel::lockSession
+                            onLockSession = mainViewModel::lockSession,
+                            onOpenBackup = { navigateSecondary(AppRoutes.BACKUP) },
+                            onSaveEdgeAiConfig = mainViewModel::saveEdgeAiConfig,
+                            onSaveSyncConfig = mainViewModel::saveSyncConfig,
+                            onFlushSyncOutbox = mainViewModel::flushSyncOutbox
                         )
                     }
                     composable(AppRoutes.MORE) {
@@ -367,8 +396,22 @@ private fun AuthenticatedShell(
                             onOpenAgents = { navigateSecondary(AppRoutes.AGENTS) },
                             onOpenComms = { navigateSecondary(AppRoutes.COMMS) },
                             onOpenAutomation = { navigateSecondary(AppRoutes.AUTOMATION) },
+                            onOpenBackup = { navigateSecondary(AppRoutes.BACKUP) },
                             onOpenSupport = { navigateSecondary(AppRoutes.SUPPORT) },
                             onLockSession = mainViewModel::lockSession
+                        )
+                    }
+                    composable(AppRoutes.BACKUP) {
+                        BackupScreen(
+                            state = state,
+                            onBeforeSystemIntent = mainViewModel::suppressNextBackgroundLockForSystemIntent,
+                            onExportArchive = mainViewModel::exportEncryptedArchiveBytes,
+                            onInspectArchive = mainViewModel::inspectBackupArchive,
+                            onRestoreArchive = { bytes, pass, file ->
+                                mainViewModel.restoreBackupArchive(bytes, pass, file, null)
+                            },
+                            onNotify = mainViewModel::notifyStatus,
+                            onBack = { navController.popBackStack() }
                         )
                     }
                     composable(AppRoutes.ASSISTANT) {
@@ -404,6 +447,13 @@ private fun AuthenticatedShell(
                             onSaveChannelConfig = mainViewModel::saveChannelConfig,
                             onBeforeNativeHandoff = mainViewModel::suppressNextBackgroundLockForSystemIntent,
                             onNativeHandoffLaunched = mainViewModel::recordNativeHandoffLaunched,
+                            telegramConfig = state.telegramConfig,
+                            inboxMessages = state.inboxMessages,
+                            selectedBusinessId = state.session.selectedBusinessId,
+                            onSaveVerifyTelegram = mainViewModel::saveAndVerifyTelegramBot,
+                            onSendTelegramMessage = mainViewModel::sendTelegramMessage,
+                            onPollTelegramUpdates = mainViewModel::pollTelegramUpdates,
+                            onRetryInboxMessage = mainViewModel::retryInboxMessage,
                             onBack = { navController.popBackStack() }
                         )
                     }

@@ -194,6 +194,13 @@ fun AssistantScreen(
         if (!state.isLiveCloudModel) {
             FirebaseNoticeBanner(text = stringResource(R.string.assistant_firebase_notice))
             Spacer(Modifier.height(8.dp))
+        } else {
+            StatusPill(
+                label = state.providerLabel,
+                color = palette.emerald,
+                containerColor = palette.emeraldContainer
+            )
+            Spacer(Modifier.height(8.dp))
         }
 
         if (micDeniedBanner) {

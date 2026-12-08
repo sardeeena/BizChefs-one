@@ -5,15 +5,19 @@ import android.content.pm.PackageManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.R
@@ -21,6 +25,8 @@ import com.example.domain.model.AppLanguage
 import com.example.domain.model.ThemeMode
 import com.example.ui.components.LuxuryCard
 import com.example.ui.components.StatusPill
+import com.example.ui.theme.BrandGold
+import com.example.ui.theme.BrandGoldInk
 import com.example.ui.theme.bizChefs
 import com.example.ui.viewmodel.DashboardUiState
 
@@ -31,7 +37,11 @@ fun SettingsScreen(
     onSetLanguage: (AppLanguage) -> Unit,
     onSetInactivityTimeout: (Long) -> Unit,
     onSetLockOnBackground: (Boolean) -> Unit,
-    onLockSession: () -> Unit
+    onLockSession: () -> Unit,
+    onOpenBackup: () -> Unit = {},
+    onSaveEdgeAiConfig: (String, String, String) -> Unit = { _, _, _ -> },
+    onSaveSyncConfig: (String, String, String, Boolean) -> Unit = { _, _, _, _ -> },
+    onFlushSyncOutbox: () -> Unit = {}
 ) {
     val palette = MaterialTheme.bizChefs
     val context = LocalContext.current
@@ -39,6 +49,8 @@ fun SettingsScreen(
         context,
         Manifest.permission.RECORD_AUDIO
     ) == PackageManager.PERMISSION_GRANTED
+
+    var showSyncDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier
@@ -153,6 +165,174 @@ fun SettingsScreen(
             }
         }
 
+        // Encrypted Backup & Recovery Card
+        item {
+            LuxuryCard(onClick = onOpenBackup, modifier = Modifier.testTag("settings_open_backup_card")) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.backup_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = palette.textPrimary
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = stringResource(R.string.backup_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.textSecondary
+                        )
+                    }
+                    Icon(Icons.Outlined.EnhancedEncryption, contentDescription = null, tint = palette.gold)
+                }
+            }
+        }
+
+        // Free-Tier Edge AI Backend Card
+        item {
+            var edgeUrl by remember(state.edgeAiConfig.edgeFunctionUrl) {
+                mutableStateOf(state.edgeAiConfig.edgeFunctionUrl)
+            }
+            var edgeJwt by remember(state.edgeAiConfig.bearerJwt) {
+                mutableStateOf(state.edgeAiConfig.bearerJwt)
+            }
+            var edgeCap by remember(state.edgeAiConfig.dailyFreeCap) {
+                mutableStateOf(state.edgeAiConfig.dailyFreeCap.toString())
+            }
+
+            LuxuryCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.edge_ai_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = palette.textPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    StatusPill(
+                        label = stringResource(
+                            R.string.edge_ai_quota_pill,
+                            state.edgeAiConfig.requestsUsedToday,
+                            state.edgeAiConfig.dailyFreeCap
+                        ),
+                        color = if (state.edgeAiConfig.isConfigured) palette.emerald else palette.cobalt,
+                        containerColor = if (state.edgeAiConfig.isConfigured) palette.emeraldContainer else palette.cobaltContainer
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.edge_ai_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textSecondary
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = edgeUrl,
+                    onValueChange = { edgeUrl = it },
+                    label = { Text(stringResource(R.string.edge_ai_url_hint)) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_edge_ai_url_input")
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = edgeJwt,
+                    onValueChange = { edgeJwt = it },
+                    label = { Text(stringResource(R.string.edge_ai_jwt_hint)) },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = edgeCap,
+                    onValueChange = { if (it.length <= 3 && it.all(Char::isDigit)) edgeCap = it },
+                    label = { Text(stringResource(R.string.edge_ai_cap_hint)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(10.dp))
+                Button(
+                    onClick = { onSaveEdgeAiConfig(edgeUrl, edgeJwt, edgeCap) },
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandGold, contentColor = BrandGoldInk),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("settings_save_edge_ai_btn")
+                ) {
+                    Text(stringResource(R.string.edge_ai_save_cta))
+                }
+            }
+        }
+
+        // Offline-First Cloud Sync Outbox Card
+        item {
+            LuxuryCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.sync_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = palette.textPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    StatusPill(
+                        label = if (state.syncConfig.isConfigured) "SUPABASE READY" else stringResource(R.string.sync_status_local),
+                        color = if (state.syncConfig.isConfigured) palette.emerald else palette.cobalt,
+                        containerColor = if (state.syncConfig.isConfigured) palette.emeraldContainer else palette.cobaltContainer
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.sync_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textSecondary
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.sync_pending_count, state.pendingSyncCount) +
+                        " • " + state.syncConfig.lastSyncNote,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.gold
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { showSyncDialog = true },
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                    ) {
+                        Text(stringResource(R.string.sync_configure_cta), color = palette.gold)
+                    }
+                    Button(
+                        onClick = onFlushSyncOutbox,
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.elevated, contentColor = palette.textPrimary),
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("settings_sync_flush_btn")
+                    ) {
+                        Text(stringResource(R.string.sync_flush_cta))
+                    }
+                }
+            }
+        }
+
         // Owner Profile & Session
         item {
             LuxuryCard {
@@ -258,9 +438,73 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(stringResource(R.string.settings_cloud_label), style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
-                    StatusPill(label = stringResource(R.string.settings_cloud_local), color = palette.cobalt, containerColor = palette.cobaltContainer)
+                    StatusPill(
+                        label = if (state.edgeAiConfig.isConfigured || state.syncConfig.isConfigured) "HYBRID CLOUD" else stringResource(R.string.settings_cloud_local),
+                        color = palette.cobalt,
+                        containerColor = palette.cobaltContainer
+                    )
                 }
             }
         }
+    }
+
+    if (showSyncDialog) {
+        var url by remember { mutableStateOf(state.syncConfig.supabaseUrl) }
+        var anon by remember { mutableStateOf(state.syncConfig.supabaseAnonKey) }
+        var jwt by remember { mutableStateOf(state.syncConfig.userAccessToken) }
+        var enabled by remember { mutableStateOf(state.syncConfig.enabled) }
+
+        AlertDialog(
+            onDismissRequest = { showSyncDialog = false },
+            containerColor = palette.card,
+            title = { Text(stringResource(R.string.sync_title), color = palette.textPrimary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = url,
+                        onValueChange = { url = it },
+                        label = { Text(stringResource(R.string.sync_url_hint)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    OutlinedTextField(
+                        value = anon,
+                        onValueChange = { anon = it },
+                        label = { Text(stringResource(R.string.sync_anon_hint)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    OutlinedTextField(
+                        value = jwt,
+                        onValueChange = { jwt = it },
+                        label = { Text(stringResource(R.string.edge_ai_jwt_hint)) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Switch(checked = enabled, onCheckedChange = { enabled = it })
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.sync_enable_toggle), style = MaterialTheme.typography.bodySmall, color = palette.textPrimary)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onSaveSyncConfig(url, anon, jwt, enabled)
+                        showSyncDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandGold, contentColor = BrandGoldInk)
+                ) {
+                    Text(stringResource(R.string.common_save))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSyncDialog = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            }
+        )
     }
 }

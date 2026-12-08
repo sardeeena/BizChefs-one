@@ -286,4 +286,56 @@
     <string name="common_personal">شخصي</string>
     <string name="common_all_personal">الكل / شخصي</string>
     <string name="common_local_profile">ملف محلي</string>
+
+    <!-- Backup & Recovery -->
+    <string name="backup_title">النسخ الاحتياطي المشفر والاستعادة</string>
+    <string name="backup_subtitle">أرشيفات AES-256-GCM محمية بعبارة مرور PBKDF2 قابلة للنقل</string>
+    <string name="backup_security_note">تستبعد الأرشيفات مفاتيح الجهاز ورموز PIN وتستخدم محدد ملفات أندرويد SAF بدون أذونات تخزين شاملة. لا يتم حفظ عبارة الاسترداد داخل التطبيق أبداً.</string>
+    <string name="backup_export_cta">تصدير نسخة احتياطية مشفرة (.bco)</string>
+    <string name="backup_verify_cta">التحقق من سلامة الأرشيف</string>
+    <string name="backup_restore_cta">استعادة من نسخة احتياطية (.bco)</string>
+    <string name="backup_restore_auth_cta">استعادة من نسخة مشفرة (.bco)</string>
+    <string name="backup_passphrase_title">عبارة مرور الاسترداد</string>
+    <string name="backup_passphrase_hint">عبارة المرور (8 أحرف على الأقل)</string>
+    <string name="backup_passphrase_confirm_hint">تأكيد عبارة مرور الاسترداد</string>
+    <string name="backup_passphrase_mismatch">عبارتا المرور غير متطابقتين.</string>
+    <string name="backup_new_pin_hint">رمز PIN جديد لخزنة الجهاز (4–8 أرقام)</string>
+    <string name="backup_preview_title">معاينة الأرشيف المُتحقق منه</string>
+    <string name="backup_confirm_restore">تأكيد الاستعادة الآمنة</string>
+    <string name="backup_history_title">سجل النسخ الاحتياطي والاستعادة</string>
+    <string name="backup_history_empty">لم يتم تصدير أو فحص أي نسخ احتياطية مشفرة على هذا الجهاز بعد.</string>
+    <string name="backup_preview_owner">مالك الأرشيف: %1$s</string>
+    <string name="backup_preview_counts">السجلات: %1$d • المكررات المتخطاة: %2$d • قيود مالية أحدث محمية: %3$d</string>
+    <string name="backup_preview_mismatch_warn">تحذير: هذا الأرشيف يخص مساحة مالك أخرى ولا يمكنه الكتابة فوق المساحة الحالية.</string>
+
+    <!-- Edge AI & Cloud Sync -->
+    <string name="edge_ai_title">خادم الذكاء السحابي (الباقة المجانية)</string>
+    <string name="edge_ai_desc">ربط اختياري مع دالة Supabase Edge لنموذج Gemini 2.5 Flash. لا يتم تخزين أي مفتاح API داخل التطبيق.</string>
+    <string name="edge_ai_url_hint">رابط دالة Supabase Edge (https://…)</string>
+    <string name="edge_ai_jwt_hint">رمز جلسة Bearer JWT (اختياري)</string>
+    <string name="edge_ai_cap_hint">الحد اليومي المجاني للطلبات (1–500)</string>
+    <string name="edge_ai_quota_pill">الحصة اليوم: %1$d / %2$d</string>
+    <string name="edge_ai_save_cta">حفظ إعدادات خادم الذكاء</string>
+    <string name="sync_title">صندوق المزامنة دون اتصال</string>
+    <string name="sync_subtitle">تبقى قاعدة Room المحلية هي الأساس، مع حماية السجل المالي والتدقيق من الاستبدال.</string>
+    <string name="sync_status_local">الوضع المحلي فقط (غير مُعد)</string>
+    <string name="sync_flush_cta">مزامنة الصندوق الآن</string>
+    <string name="sync_configure_cta">إعداد مزامنة Supabase المجانية</string>
+    <string name="sync_url_hint">رابط مشروع Supabase (https://….supabase.co)</string>
+    <string name="sync_anon_hint">مفتاح Supabase Anon العام</string>
+    <string name="sync_enable_toggle">تفعيل دفع المزامنة السحابية</string>
+    <string name="sync_pending_count">العناصر المعلقة للمزامنة: %1$d</string>
+
+    <!-- Telegram Bot API & Unified Inbox -->
+    <string name="telegram_bot_title">نقل رسائل بوت تيليجرام</string>
+    <string name="telegram_bot_subtitle">تُحفظ الرموز مشفرة بـ AndroidKeyStore AES-GCM ولا تُسجل في Room أو سجل التدقيق.</string>
+    <string name="telegram_token_hint">رمز البوت (من BotFather@)</string>
+    <string name="telegram_chat_hint">معرّف المحادثة المستهدفة (Chat ID)</string>
+    <string name="telegram_verify_cta">التحقق من البوت (/getMe)</string>
+    <string name="telegram_poll_cta">جلب التحديثات</string>
+    <string name="telegram_send_hint">أرسل رسالة تيليجرام موثقة…</string>
+    <string name="telegram_send_cta">إرسال عبر البوت</string>
+    <string name="inbox_title">سجل التواصل الموحد</string>
+    <string name="inbox_empty">لا توجد رسائل صادرة أو تحديثات تيليجرام واردة بعد.</string>
+    <string name="inbox_retry_cta">إعادة المحاولة</string>
 </resources>

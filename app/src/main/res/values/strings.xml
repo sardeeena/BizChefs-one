@@ -270,4 +270,56 @@
     <string name="common_personal">Personal</string>
     <string name="common_all_personal">All / Personal</string>
     <string name="common_local_profile">Local Profile</string>
+
+    <!-- Backup & Recovery -->
+    <string name="backup_title">Encrypted Backup &amp; Recovery</string>
+    <string name="backup_subtitle">Portable AES-256-GCM archives protected by PBKDF2 recovery passphrase</string>
+    <string name="backup_security_note">Archives exclude Keystore keys &amp; PIN verifiers and use Android Storage Access Framework (zero storage permissions). Never store your recovery passphrase inside the app.</string>
+    <string name="backup_export_cta">Export Encrypted Backup (.bco)</string>
+    <string name="backup_verify_cta">Verify Archive Integrity</string>
+    <string name="backup_restore_cta">Restore from Backup (.bco)</string>
+    <string name="backup_restore_auth_cta">Restore from Encrypted Backup (.bco)</string>
+    <string name="backup_passphrase_title">Recovery Passphrase</string>
+    <string name="backup_passphrase_hint">Passphrase (minimum 8 characters)</string>
+    <string name="backup_passphrase_confirm_hint">Confirm Recovery Passphrase</string>
+    <string name="backup_passphrase_mismatch">Recovery passphrases do not match.</string>
+    <string name="backup_new_pin_hint">New Device Vault PIN (4–8 digits)</string>
+    <string name="backup_preview_title">Verified Archive Preview</string>
+    <string name="backup_confirm_restore">Confirm Transactional Restore</string>
+    <string name="backup_history_title">Backup &amp; Recovery History</string>
+    <string name="backup_history_empty">No encrypted backups exported or verified on this device yet.</string>
+    <string name="backup_preview_owner">Archive Owner: %1$s</string>
+    <string name="backup_preview_counts">Records: %1$d • Duplicates Skipped: %2$d • Newer Ledger Protected: %3$d</string>
+    <string name="backup_preview_mismatch_warn">Warning: This archive belongs to another owner workspace and cannot overwrite the active workspace.</string>
+
+    <!-- Edge AI & Cloud Sync -->
+    <string name="edge_ai_title">Cloud AI Backend (Free Tier)</string>
+    <string name="edge_ai_desc">Optional HTTPS Supabase Edge Function routing to Gemini 2.5 Flash. No API key is stored in the APK.</string>
+    <string name="edge_ai_url_hint">Supabase Edge Function URL (https://…/functions/v1/gemini-assistant)</string>
+    <string name="edge_ai_jwt_hint">Supabase Session Bearer JWT (Optional)</string>
+    <string name="edge_ai_cap_hint">Daily Free Request Cap (1–500)</string>
+    <string name="edge_ai_quota_pill">Quota Today: %1$d / %2$d</string>
+    <string name="edge_ai_save_cta">Save Edge AI Endpoint</string>
+    <string name="sync_title">Offline-First Sync Outbox</string>
+    <string name="sync_subtitle">Local Room DB remains primary. Financial &amp; audit rows use non-overwriting append protection.</string>
+    <string name="sync_status_local">LOCAL-ONLY (UNCONFIGURED)</string>
+    <string name="sync_flush_cta">Sync Outbox Now</string>
+    <string name="sync_configure_cta">Configure Free Supabase Sync</string>
+    <string name="sync_url_hint">Supabase Project URL (https://….supabase.co)</string>
+    <string name="sync_anon_hint">Supabase Anon Public Key</string>
+    <string name="sync_enable_toggle">Enable cloud sync push</string>
+    <string name="sync_pending_count">Pending Outbox Items: %1$d</string>
+
+    <!-- Telegram Bot API & Unified Inbox -->
+    <string name="telegram_bot_title">Telegram Bot API Transport</string>
+    <string name="telegram_bot_subtitle">Tokens are sealed with AndroidKeyStore AES-GCM and never written to Room or audit logs.</string>
+    <string name="telegram_token_hint">Bot Token (from @BotFather)</string>
+    <string name="telegram_chat_hint">Target Chat ID</string>
+    <string name="telegram_verify_cta">Verify Bot (/getMe)</string>
+    <string name="telegram_poll_cta">Fetch Updates</string>
+    <string name="telegram_send_hint">Send verified Telegram message…</string>
+    <string name="telegram_send_cta">Send via Bot</string>
+    <string name="inbox_title">Unified Communication Log</string>
+    <string name="inbox_empty">No outbound dispatches or inbound Telegram updates recorded yet.</string>
+    <string name="inbox_retry_cta">Retry</string>
 </resources>

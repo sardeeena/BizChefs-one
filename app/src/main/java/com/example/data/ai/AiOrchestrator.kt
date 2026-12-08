@@ -45,7 +45,7 @@ class PlaceholderAiRepository(
 ) : AiRepository {
 
     override val isLiveCloudModel: Boolean = false
-    override val providerLabel: String = "Placeholder AI Engine (Firebase AI Logic Required for Live Gemini)"
+    override val providerLabel: String = "Local Operator Engine (Connect Free Supabase Edge Function for Live Gemini 2.5 Flash)"
 
     override val supportedTools: List<AiToolDefinition> = listOf(
         AiToolDefinition("create_task", "Create a scoped operational task", AgentPermission.CREATE_TASKS),
