@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.repository.BizChefsRepository
+import com.example.data.sync.SupabaseAuthClient
 import com.example.domain.model.*
 import com.example.security.AuthorizationGuard
 import com.example.security.CryptoBox
@@ -203,7 +204,8 @@ class HttpUrlConnectionEdgeTransport(
 class HybridAiRepository(
     private val repository: BizChefsRepository,
     private val configStore: EdgeAiConfigStore,
-    private val transport: EdgeHttpTransport = HttpUrlConnectionEdgeTransport()
+    private val transport: EdgeHttpTransport = HttpUrlConnectionEdgeTransport(),
+    private val supabaseAuthClient: SupabaseAuthClient? = null
 ) : AiRepository {
 
     private val localFallback = PlaceholderAiRepository(repository)
@@ -215,7 +217,7 @@ class HybridAiRepository(
 
     override val providerLabel: String
         get() = if (cachedConfigured) {
-            "Supabase Edge AI (Gemini 2.5 Flash • Approval-Gated)"
+            "Supabase Edge AI (Gemini 2.5 Flash • Function Calling)"
         } else {
             localFallback.providerLabel
         }
@@ -329,10 +331,11 @@ class HybridAiRepository(
             put("allowedTools", JSONArray(allowedToolNames))
         }.toString()
 
-        val response = try {
+        val activeJwt = resolveEdgeBearerJwt(config)
+        var response = try {
             transport.postJson(
                 url = config.edgeFunctionUrl,
-                bearerJwt = config.bearerJwt,
+                bearerJwt = activeJwt,
                 bodyJson = requestPayload
             )
         } catch (e: Exception) {
@@ -352,6 +355,22 @@ class HybridAiRepository(
                 kind = AssistantResponseKind.ACTION_FAILED,
                 createdAt = now
             )
+        }
+
+        if (response.statusCode == 401 && supabaseAuthClient != null) {
+            val refreshed = supabaseAuthClient.refreshSession()
+            if (refreshed.isSuccess) {
+                val nextToken = refreshed.getOrThrow().accessToken
+                response = try {
+                    transport.postJson(
+                        url = config.edgeFunctionUrl,
+                        bearerJwt = nextToken,
+                        bodyJson = requestPayload
+                    )
+                } catch (_: Exception) {
+                    response
+                }
+            }
         }
 
         if (response.statusCode == 429) {
@@ -394,6 +413,11 @@ class HybridAiRepository(
 
         configStore.recordUsageAndStatus(true, "Edge OK (HTTP ${response.statusCode})")
         return parseAndAuthorizeEdgeResponse(response.body, context, scopedBiz, now)
+    }
+
+    private suspend fun resolveEdgeBearerJwt(config: EdgeAiConfig): String {
+        val authToken = supabaseAuthClient?.getValidAccessToken()?.getOrNull()
+        return if (!authToken.isNullOrBlank()) authToken else config.bearerJwt
     }
 
     private suspend fun parseAndAuthorizeEdgeResponse(
@@ -466,9 +490,12 @@ class HybridAiRepository(
         }
 
         if (toolName == "create_task") {
-            val title = proposedTool.optString("title").trim().take(120)
-                .ifBlank { context.prompt.take(100) }
-            val proposedBizId = proposedTool.optString("targetBusinessId").takeIf { it.isNotBlank() && it != "null" }
+            val argsObj = proposedTool.optJSONObject("args")
+            val rawTitle = proposedTool.optString("title").ifBlank { argsObj?.optString("title").orEmpty() }
+            val title = rawTitle.trim().take(120).ifBlank { context.prompt.take(100) }
+            val rawTargetBizId = proposedTool.optString("targetBusinessId")
+                .ifBlank { argsObj?.optString("targetBusinessId").orEmpty() }
+            val proposedBizId = rawTargetBizId.takeIf { it.isNotBlank() && it != "null" }
             val effectiveBizId = agent.businessId ?: proposedBizId ?: scopedBiz?.id
 
             if (agent.businessId != null && proposedBizId != null && proposedBizId != agent.businessId) {

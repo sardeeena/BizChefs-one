@@ -91,6 +91,10 @@ jobs:
           test -s "$MAPPING"
 
           "$TOOLS/apksigner" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/cert-info.txt"
+          if grep -qiE 'CN=Android Debug|CN=CI Only' "$RUNNER_TEMP/cert-info.txt"; then
+            echo "::error::Release APK is signed with a debug or ephemeral CI certificate. Rejecting release."
+            exit 1
+          fi
           "$TOOLS/zipalign" -c -P 16 -v 4 "$APK"
 
           mkdir -p "$RUNNER_TEMP/release-dist"

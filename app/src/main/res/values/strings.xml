@@ -322,4 +322,31 @@
     <string name="inbox_title">Unified Communication Log</string>
     <string name="inbox_empty">No outbound dispatches or inbound Telegram updates recorded yet.</string>
     <string name="inbox_retry_cta">Retry</string>
+
+    <!-- Supabase Auth & Token Lifecycle -->
+    <string name="supa_auth_title">Supabase Cloud Account (Free Tier)</string>
+    <string name="supa_auth_desc">Authenticate with your own Supabase Auth email/password to enable automatic JWT refresh, encrypted cloud backups, and Edge Functions.</string>
+    <string name="supa_auth_signed_in">CONNECTED</string>
+    <string name="supa_auth_signed_out">LOCAL ONLY</string>
+    <string name="supa_auth_reauth_warn">Session expired or revoked — sign in again to resume cloud sync.</string>
+    <string name="supa_auth_email_hint">Account Email</string>
+    <string name="supa_auth_password_hint">Password (min 8 chars)</string>
+    <string name="supa_auth_signin_cta">Sign In</string>
+    <string name="supa_auth_signup_cta">Create Account</string>
+    <string name="supa_auth_refresh_cta">Refresh JWT</string>
+    <string name="supa_auth_signout_cta">Sign Out</string>
+
+    <!-- Telegram Edge & Allowlist -->
+    <string name="telegram_allowed_chats_hint">Authorized Chat IDs (comma-separated allowlist)</string>
+    <string name="telegram_edge_mode_toggle">Use Server Edge Dispatch (no Bot Token on phone)</string>
+    <string name="telegram_edge_url_hint">Edge Dispatch URL (https://…/functions/v1/telegram-dispatch)</string>
+
+    <!-- Cloud Encrypted Vault (.bco) -->
+    <string name="backup_cloud_title">Private Cloud Backup Vault (.bco)</string>
+    <string name="backup_cloud_desc">Uploads only client-encrypted BCO_ENC1 archives to private Supabase Storage (encrypted-backups). Plaintext is never uploaded.</string>
+    <string name="backup_cloud_upload_cta">Upload Encrypted .bco to Cloud</string>
+    <string name="backup_cloud_refresh_cta">Refresh Cloud List</string>
+    <string name="backup_cloud_signin_hint">Sign in to Supabase Auth in Settings to upload or restore remote .bco archives.</string>
+    <string name="backup_cloud_empty">No remote .bco backups uploaded under this account yet.</string>
+    <string name="backup_cloud_download_cta">Inspect / Restore</string>
 </resources>

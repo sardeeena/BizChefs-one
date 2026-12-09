@@ -41,7 +41,11 @@ fun SettingsScreen(
     onOpenBackup: () -> Unit = {},
     onSaveEdgeAiConfig: (String, String, String) -> Unit = { _, _, _ -> },
     onSaveSyncConfig: (String, String, String, Boolean) -> Unit = { _, _, _, _ -> },
-    onFlushSyncOutbox: () -> Unit = {}
+    onFlushSyncOutbox: () -> Unit = {},
+    onSignInSupabase: (String, String, String, String) -> Unit = { _, _, _, _ -> },
+    onSignUpSupabase: (String, String, String, String) -> Unit = { _, _, _, _ -> },
+    onRefreshSupabaseSession: () -> Unit = {},
+    onSignOutSupabase: () -> Unit = {}
 ) {
     val palette = MaterialTheme.bizChefs
     val context = LocalContext.current
@@ -191,6 +195,157 @@ fun SettingsScreen(
             }
         }
 
+        // Supabase Auth Account Card (Automatic JWT Refresh)
+        item {
+            val supa = state.supabaseSession
+            var supaUrl by remember(supa.supabaseUrl) {
+                mutableStateOf(supa.supabaseUrl.ifBlank { state.syncConfig.supabaseUrl })
+            }
+            var supaAnon by remember(supa.supabaseAnonKey) {
+                mutableStateOf(supa.supabaseAnonKey.ifBlank { state.syncConfig.supabaseAnonKey })
+            }
+            var supaEmail by remember(supa.email) { mutableStateOf(supa.email) }
+            var supaPass by remember { mutableStateOf("") }
+
+            LuxuryCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.supa_auth_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = palette.textPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    StatusPill(
+                        label = if (supa.isAuthenticated) stringResource(R.string.supa_auth_signed_in) else stringResource(R.string.supa_auth_signed_out),
+                        color = if (supa.isAuthenticated) palette.emerald else palette.cobalt,
+                        containerColor = if (supa.isAuthenticated) palette.emeraldContainer else palette.cobaltContainer
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.supa_auth_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textSecondary
+                )
+                if (supa.reauthRequired) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.supa_auth_reauth_warn),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.crimson
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                if (supa.isAuthenticated) {
+                    Text(
+                        text = "${supa.email} • uid: ${supa.userId.take(12)}…",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.gold
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = supa.lastStatusNote,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.textSecondary
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = onRefreshSupabaseSession,
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("settings_supa_refresh_btn")
+                        ) {
+                            Text(stringResource(R.string.supa_auth_refresh_cta), color = palette.gold)
+                        }
+                        OutlinedButton(
+                            onClick = onSignOutSupabase,
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("settings_supa_signout_btn")
+                        ) {
+                            Text(stringResource(R.string.supa_auth_signout_cta), color = palette.crimson)
+                        }
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = supaUrl,
+                        onValueChange = { supaUrl = it },
+                        label = { Text(stringResource(R.string.sync_url_hint)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_supa_url_input")
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = supaAnon,
+                        onValueChange = { supaAnon = it },
+                        label = { Text(stringResource(R.string.sync_anon_hint)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_supa_anon_input")
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = supaEmail,
+                        onValueChange = { supaEmail = it },
+                        label = { Text(stringResource(R.string.supa_auth_email_hint)) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_supa_email_input")
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = supaPass,
+                        onValueChange = { supaPass = it },
+                        label = { Text(stringResource(R.string.supa_auth_password_hint)) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_supa_pass_input")
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { onSignInSupabase(supaUrl, supaAnon, supaEmail, supaPass) },
+                            colors = ButtonDefaults.buttonColors(containerColor = BrandGold, contentColor = BrandGoldInk),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("settings_supa_signin_btn")
+                        ) {
+                            Text(stringResource(R.string.supa_auth_signin_cta))
+                        }
+                        OutlinedButton(
+                            onClick = { onSignUpSupabase(supaUrl, supaAnon, supaEmail, supaPass) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("settings_supa_signup_btn")
+                        ) {
+                            Text(stringResource(R.string.supa_auth_signup_cta), color = palette.gold)
+                        }
+                    }
+                }
+            }
+        }
+
         // Free-Tier Edge AI Backend Card
         item {
             var edgeUrl by remember(state.edgeAiConfig.edgeFunctionUrl) {
@@ -290,10 +445,11 @@ fun SettingsScreen(
                         color = palette.textPrimary,
                         modifier = Modifier.weight(1f)
                     )
+                    val syncReady = state.syncConfig.isConfigured || state.supabaseSession.isAuthenticated
                     StatusPill(
-                        label = if (state.syncConfig.isConfigured) "SUPABASE READY" else stringResource(R.string.sync_status_local),
-                        color = if (state.syncConfig.isConfigured) palette.emerald else palette.cobalt,
-                        containerColor = if (state.syncConfig.isConfigured) palette.emeraldContainer else palette.cobaltContainer
+                        label = if (syncReady) "SUPABASE READY" else stringResource(R.string.sync_status_local),
+                        color = if (syncReady) palette.emerald else palette.cobalt,
+                        containerColor = if (syncReady) palette.emeraldContainer else palette.cobaltContainer
                     )
                 }
                 Spacer(Modifier.height(6.dp))
@@ -438,8 +594,9 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(stringResource(R.string.settings_cloud_label), style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
+                    val hybridReady = state.edgeAiConfig.isConfigured || state.syncConfig.isConfigured || state.supabaseSession.isAuthenticated
                     StatusPill(
-                        label = if (state.edgeAiConfig.isConfigured || state.syncConfig.isConfigured) "HYBRID CLOUD" else stringResource(R.string.settings_cloud_local),
+                        label = if (hybridReady) "HYBRID CLOUD" else stringResource(R.string.settings_cloud_local),
                         color = palette.cobalt,
                         containerColor = palette.cobaltContainer
                     )

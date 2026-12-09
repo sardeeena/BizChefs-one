@@ -143,4 +143,66 @@ class EdgeAiRepositoryTest {
         assertEquals(AssistantResponseKind.ACTION_FAILED, reply.kind)
         assertTrue(reply.text.contains("429"))
     }
+
+    @Test
+    fun `auto refreshes Supabase JWT on 401 and parses nested args from Gemini functionCall`() = runTest {
+        repository.initializeOwner("Tariq", "", "4821").getOrThrow()
+        val biz = repository.createBusiness("Oasis", "Hospitality", "USD", "Main").getOrThrow()
+        val taskAgent = repository.createAiAgent(
+            biz.id, "OpsChef", AgentRole.OPERATIONS_MANAGER, "Tasks",
+            setOf(AgentPermission.CREATE_TASKS, AgentPermission.READ_TASKS), requireApproval = true
+        ).getOrThrow()
+
+        val authTransport = object : com.example.data.sync.SupabaseAuthTransport {
+            override suspend fun postAuth(
+                url: String,
+                anonKey: String,
+                bearerJwt: String?,
+                bodyJson: String
+            ): com.example.data.sync.SyncHttpResponse = if (url.contains("grant_type=password")) {
+                com.example.data.sync.SyncHttpResponse(
+                    200,
+                    """{"access_token":"old_jwt","refresh_token":"ref_ok","expires_in":3600,"user":{"id":"33333333-3333-3333-3333-333333333333","email":"owner@bizchefs.one"}}"""
+                )
+            } else {
+                com.example.data.sync.SyncHttpResponse(
+                    200,
+                    """{"access_token":"refreshed_jwt","refresh_token":"ref_next","expires_in":3600,"user":{"id":"33333333-3333-3333-3333-333333333333","email":"owner@bizchefs.one"}}"""
+                )
+            }
+        }
+        val crypto = InMemoryAesGcmCryptoBox()
+        val auth = com.example.data.sync.SupabaseAuthClient(context, crypto, authTransport, newDs("auth_ai"))
+        auth.signIn("https://proj.supabase.co", "anon_key", "owner@bizchefs.one", "PassWord!23").getOrThrow()
+
+        configStore.saveEndpoint("https://proj.supabase.co/functions/v1/gemini-assistant", "", 50).getOrThrow()
+
+        var attempts = 0
+        val hybrid = HybridAiRepository(
+            repository = repository,
+            configStore = configStore,
+            transport = object : EdgeHttpTransport {
+                override suspend fun postJson(url: String, bearerJwt: String, bodyJson: String): EdgeHttpResponse {
+                    attempts++
+                    return if (bearerJwt == "old_jwt") {
+                        EdgeHttpResponse(401, """{"error":"Expired"}""")
+                    } else {
+                        EdgeHttpResponse(
+                            200,
+                            """{"replyText":"Queued via Gemini tool call","proposedTool":{"name":"create_task","args":{"title":"Restock espresso beans","targetBusinessId":"${biz.id}"}}}"""
+                        )
+                    }
+                }
+            },
+            supabaseAuthClient = auth
+        )
+
+        val msg = hybrid.processDirective(
+            AiRequestContext("Create a restock task", taskAgent, biz, listOf(biz), 0, 0, AppLanguage.ENGLISH)
+        )
+        assertEquals(2, attempts)
+        assertEquals(AssistantResponseKind.APPROVAL_REQUIRED, msg.kind)
+        assertEquals("Restock espresso beans", msg.proposedToolPayload)
+        assertEquals(1, repository.approvalsFlow.first().size)
+    }
 }

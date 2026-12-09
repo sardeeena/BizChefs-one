@@ -101,6 +101,15 @@ class UnifiedInboxStore(
     suspend fun getMessageById(ownerId: String, id: String): UnifiedInboxMessage? =
         readAll(dataStore.data.first()).firstOrNull { it.ownerId == ownerId && it.id == id }
 
+    suspend fun containsExternalMessage(
+        ownerId: String,
+        channel: CommunicationChannel,
+        externalMessageId: String
+    ): Boolean = externalMessageId.isNotBlank() &&
+        readAll(dataStore.data.first()).any {
+            it.ownerId == ownerId && it.channel == channel && it.externalMessageId == externalMessageId
+        }
+
     suspend fun recordMessage(
         ownerId: String,
         businessId: String?,

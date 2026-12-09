@@ -21,9 +21,24 @@ data class TelegramSecretConfig(
     val defaultChatId: String = "",
     val botUsername: String = "",
     val lastUpdateOffset: Long = 0L,
-    val verifiedAtEpochMs: Long? = null
+    val verifiedAtEpochMs: Long? = null,
+    val allowedChatIdsCsv: String = "",
+    val edgeDispatchUrl: String = "",
+    val useServerEdgeMode: Boolean = false
 ) {
-    val isConfigured: Boolean get() = botToken.isNotBlank() && defaultChatId.isNotBlank()
+    val allowedChatIds: Set<String>
+        get() = (allowedChatIdsCsv.split(',') + defaultChatId)
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .toSet()
+
+    val isConfigured: Boolean
+        get() = if (useServerEdgeMode) {
+            edgeDispatchUrl.startsWith("https://", ignoreCase = true) && defaultChatId.isNotBlank()
+        } else {
+            botToken.isNotBlank() && defaultChatId.isNotBlank()
+        }
+
     val hasToken: Boolean get() = botToken.isNotBlank()
 
     fun maskedBotToken(): String {
@@ -34,7 +49,8 @@ data class TelegramSecretConfig(
 }
 
 /**
- * Hardware-backed sealed store for external messaging secrets (such as Telegram Bot tokens).
+ * Hardware-backed sealed store for external messaging secrets (such as Telegram Bot tokens)
+ * and authorized chat ID allowlists.
  * Tokens are encrypted with AndroidKeystore AES-GCM and are never persisted in Room tables or audit logs.
  */
 class ChannelSecretStore(
@@ -57,17 +73,28 @@ class ChannelSecretStore(
         botToken: String,
         defaultChatId: String,
         botUsername: String = "",
-        verifiedAtEpochMs: Long? = null
+        verifiedAtEpochMs: Long? = null,
+        allowedChatIdsCsv: String? = null,
+        edgeDispatchUrl: String? = null,
+        useServerEdgeMode: Boolean? = null
     ) {
         dataStore.edit { prefs ->
             val current = decodeTelegram(prefs)
             val nextToken = botToken.trim()
+            val cleanEdgeUrl = (edgeDispatchUrl ?: current.edgeDispatchUrl).trim()
+            val nextEdgeMode = useServerEdgeMode ?: current.useServerEdgeMode
+            require(!nextEdgeMode || cleanEdgeUrl.startsWith("https://", ignoreCase = true)) {
+                "Server-side Telegram Edge Dispatch URL must use https://."
+            }
             val next = TelegramSecretConfig(
                 botToken = nextToken,
                 defaultChatId = defaultChatId.trim(),
                 botUsername = botUsername.ifBlank { current.botUsername },
                 lastUpdateOffset = current.lastUpdateOffset,
-                verifiedAtEpochMs = verifiedAtEpochMs ?: if (nextToken == current.botToken) current.verifiedAtEpochMs else null
+                verifiedAtEpochMs = verifiedAtEpochMs ?: if (nextToken == current.botToken) current.verifiedAtEpochMs else null,
+                allowedChatIdsCsv = (allowedChatIdsCsv ?: current.allowedChatIdsCsv).trim(),
+                edgeDispatchUrl = cleanEdgeUrl,
+                useServerEdgeMode = nextEdgeMode
             )
             prefs[Keys.SEALED_TELEGRAM_CONFIG] = cryptoBox.encrypt(encodeTelegram(next))
         }
@@ -107,7 +134,10 @@ class ChannelSecretStore(
                 lastUpdateOffset = obj.optLong("lastUpdateOffset", 0L),
                 verifiedAtEpochMs = if (obj.has("verifiedAtEpochMs") && !obj.isNull("verifiedAtEpochMs")) {
                     obj.optLong("verifiedAtEpochMs")
-                } else null
+                } else null,
+                allowedChatIdsCsv = obj.optString("allowedChatIdsCsv", ""),
+                edgeDispatchUrl = obj.optString("edgeDispatchUrl", ""),
+                useServerEdgeMode = obj.optBoolean("useServerEdgeMode", false)
             )
         } catch (_: Exception) {
             TelegramSecretConfig()
@@ -121,5 +151,8 @@ class ChannelSecretStore(
         put("lastUpdateOffset", cfg.lastUpdateOffset)
         if (cfg.verifiedAtEpochMs != null) put("verifiedAtEpochMs", cfg.verifiedAtEpochMs)
         else put("verifiedAtEpochMs", JSONObject.NULL)
+        put("allowedChatIdsCsv", cfg.allowedChatIdsCsv)
+        put("edgeDispatchUrl", cfg.edgeDispatchUrl)
+        put("useServerEdgeMode", cfg.useServerEdgeMode)
     }.toString()
 }

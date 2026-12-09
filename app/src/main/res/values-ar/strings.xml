@@ -338,4 +338,31 @@
     <string name="inbox_title">سجل التواصل الموحد</string>
     <string name="inbox_empty">لا توجد رسائل صادرة أو تحديثات تيليجرام واردة بعد.</string>
     <string name="inbox_retry_cta">إعادة المحاولة</string>
+
+    <!-- Supabase Auth & Token Lifecycle -->
+    <string name="supa_auth_title">حساب Supabase السحابي (مجاني)</string>
+    <string name="supa_auth_desc">سجّل الدخول ببريد Supabase Auth لتفعيل تجديد JWT التلقائي والنسخ السحابي المشفر ودوال Edge.</string>
+    <string name="supa_auth_signed_in">متصل</string>
+    <string name="supa_auth_signed_out">محلي فقط</string>
+    <string name="supa_auth_reauth_warn">انتهت صلاحية الجلسة أو تم إلغاؤها — أعد تسجيل الدخول لاستئناف المزامنة.</string>
+    <string name="supa_auth_email_hint">البريد الإلكتروني للحساب</string>
+    <string name="supa_auth_password_hint">كلمة المرور (8 أحرف على الأقل)</string>
+    <string name="supa_auth_signin_cta">تسجيل الدخول</string>
+    <string name="supa_auth_signup_cta">إنشاء حساب</string>
+    <string name="supa_auth_refresh_cta">تحديث JWT</string>
+    <string name="supa_auth_signout_cta">تسجيل الخروج</string>
+
+    <!-- Telegram Edge & Allowlist -->
+    <string name="telegram_allowed_chats_hint">معرّفات المحادثات المصرح بها (مفصولة بفاصلة)</string>
+    <string name="telegram_edge_mode_toggle">استخدام خادم Edge Dispatch (بدون حفظ رمز البوت بالهاتف)</string>
+    <string name="telegram_edge_url_hint">رابط Edge Dispatch (https://…/functions/v1/telegram-dispatch)</string>
+
+    <!-- Cloud Encrypted Vault (.bco) -->
+    <string name="backup_cloud_title">خزنة النسخ الاحتياطي السحابية (.bco)</string>
+    <string name="backup_cloud_desc">ترفع فقط أرشيفات BCO_ENC1 المشفرة محلياً إلى مساحة Supabase الخاصة، ولا تُرفع أي بيانات غير مشفرة أبداً.</string>
+    <string name="backup_cloud_upload_cta">رفع نسخة .bco مشفرة للسحابة</string>
+    <string name="backup_cloud_refresh_cta">تحديث القائمة السحابية</string>
+    <string name="backup_cloud_signin_hint">سجّل الدخول إلى Supabase Auth من الإعدادات لرفع أو استعادة الأرشيفات السحابية.</string>
+    <string name="backup_cloud_empty">لا توجد نسخ .bco مرفوعة تحت هذا الحساب بعد.</string>
+    <string name="backup_cloud_download_cta">فحص / استعادة</string>
 </resources>

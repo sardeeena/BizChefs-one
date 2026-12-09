@@ -54,20 +54,36 @@ On your Android phone (GitHub web/mobile -> **Repository -> Settings -> Secrets 
 
 ---
 
-## 4. Free-Tier Cloud AI & Sync Backend (Optional Supabase Free)
+## 4. Free-Tier Cloud Auth, AI, Sync, Backups & Telegram (Optional Supabase Free)
 
-BizChefs One operates **100% locally at $0** out of the box. To optionally activate live cloud AI (`gemini-2.5-flash`) or encrypted sync across devices:
+BizChefs One operates **100% locally at $0** out of the box. To optionally activate live cloud features across devices:
 
 1. Create a **new, dedicated** free Supabase project (never reuse production databases from Awesome Adventure Tours or KemetSpirit).
-2. Run `/supabase/migrations/001_bizchefs_one_schema.sql` in the SQL Editor (enables owner-isolated RLS + append-only ledger/audit triggers + private `encrypted-backups` bucket).
-3. Deploy `/supabase/functions/gemini-assistant/index.ts` and set your free Google AI Studio key server-side only:
+2. Run both `/supabase/migrations/001_bizchefs_one_schema.sql` and `/supabase/migrations/002_hardening_sync_and_telegram.sql` in the SQL Editor (enables owner-isolated RLS, cross-table ownership & immutable `owner_id` triggers, atomic daily AI quota RPC `consume_ai_daily_quota`, Telegram dedup/allowlist tables, and `.bco`-only `encrypted-backups` Storage bucket).
+3. Configure server-only secrets & deploy the 3 Edge Functions:
    ```bash
-   supabase secrets set GEMINI_API_KEY=<YOUR_AI_STUDIO_KEY>
+   supabase secrets set \
+     GEMINI_API_KEY=<YOUR_AI_STUDIO_KEY> \
+     TELEGRAM_BOT_TOKEN=<OPTIONAL_BOTFATHER_TOKEN> \
+     TELEGRAM_WEBHOOK_SECRET=<RANDOM_32_CHAR_SECRET> \
+     TELEGRAM_DEFAULT_OWNER_ID=<YOUR_SUPABASE_USER_UUID>
+
    supabase functions deploy gemini-assistant
+   supabase functions deploy telegram-webhook
+   supabase functions deploy telegram-dispatch
    ```
-4. Inside BizChefs One **Settings**:
-   - Paste your Edge Function URL (`https://<project>.supabase.co/functions/v1/gemini-assistant`), session JWT, and daily request cap (`50/day`).
-   - Optionally configure **Offline-First Sync Outbox** with your Supabase URL, Anon Key, and user JWT.
+4. Register Telegram Webhook (so inbound messages reach `telegram-webhook` with constant-time secret verification):
+   ```bash
+   curl -X POST "https://api.telegram.org/bot<BOT_TOKEN>/setWebhook" \
+     -H "Content-Type: application/json" \
+     -d '{"url":"https://<PROJECT>.supabase.co/functions/v1/telegram-webhook","secret_token":"<TELEGRAM_WEBHOOK_SECRET>"}'
+   ```
+   And insert your personal Telegram `chat_id` into `authorized_telegram_chats` for your `owner_id`.
+5. Inside BizChefs One **Settings**, **Backup**, and **Communications**:
+   - **Supabase Cloud Account (Settings):** Enter Supabase URL, Anon Key, Email & Password to create/sign in. Access tokens rotate automatically via `refresh_token` and power **Bidirectional Sync** (`SyncWorker`), **Cloud AI**, **Cloud `.bco` Backup Vault**, and **Server Edge Telegram**.
+   - **Cloud AI Backend (Settings):** Enter `https://<project>.supabase.co/functions/v1/gemini-assistant` (Bearer JWT fills automatically from your Supabase Auth session; daily free cap protects `50/day`).
+   - **Communications -> Telegram:** Toggle **Use Server Edge Dispatch** with `https://<project>.supabase.co/functions/v1/telegram-dispatch` and enter your comma-separated **Authorized Chat IDs** so your Bot Token stays completely off the phone.
+   - **Encrypted Backup (`.bco`):** Export locally via SAF or upload client-encrypted `BCO_ENC1` archives to `encrypted-backups` for multi-device recovery.
 
 ---
 

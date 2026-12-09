@@ -191,4 +191,92 @@ class EncryptedBackupManagerTest {
         assertTrue(restored.skippedDuplicateRecords > 0)
         assertEquals(2, repo.financialRecordsFlow.first().size)
     }
+
+    @Test
+    fun `cloud backup storage enforces BCO_ENC1 header, isolates by uid, and refreshes expired JWT`() = runTest {
+        val crypto = InMemoryAesGcmCryptoBox()
+        val ui = UiPreferences(context, newDs("uiCloud"))
+        val vault = VaultPreferences(context, ui, crypto, pbkdf2Iterations = 12_000, dataStore = newDs("vaultCloud"))
+        val repo = BizChefsRepository(srcDb, vault, ui, AndroidCommunicationRegistry(context))
+        val hist = BackupHistoryStore(context, crypto, newDs("histCloud"))
+        val mgr = EncryptedBackupManager(srcDb, vault, hist, pbkdf2Iterations = 100_000)
+
+        repo.initializeOwner("Tariq", "tariq@bizchefs.one", "4821").getOrThrow()
+        repo.createBusiness("Cloud Bakery", "Hospitality", "USD", "Ovens").getOrThrow()
+        val exported = mgr.exportEncryptedBackup("CloudPass#2026".toCharArray(), "bakery.bco").getOrThrow()
+
+        val authTransport = object : com.example.data.sync.SupabaseAuthTransport {
+            override suspend fun postAuth(
+                url: String,
+                anonKey: String,
+                bearerJwt: String?,
+                bodyJson: String
+            ): com.example.data.sync.SyncHttpResponse = if (url.contains("grant_type=password")) {
+                com.example.data.sync.SyncHttpResponse(
+                    200,
+                    """{"access_token":"old_jwt","refresh_token":"ref_cloud","expires_in":3600,"user":{"id":"44444444-4444-4444-4444-444444444444","email":"tariq@bizchefs.one"}}"""
+                )
+            } else {
+                com.example.data.sync.SyncHttpResponse(
+                    200,
+                    """{"access_token":"fresh_jwt","refresh_token":"ref_cloud2","expires_in":3600,"user":{"id":"44444444-4444-4444-4444-444444444444","email":"tariq@bizchefs.one"}}"""
+                )
+            }
+        }
+        val auth = com.example.data.sync.SupabaseAuthClient(context, crypto, authTransport, newDs("authCloud"))
+        auth.signIn("https://proj.supabase.co", "anon", "tariq@bizchefs.one", "PassWord!23").getOrThrow()
+
+        val storedObjects = mutableMapOf<String, ByteArray>()
+        val storageTransport = object : com.example.data.backup.BackupStorageTransport {
+            override suspend fun uploadObject(
+                supabaseUrl: String,
+                anonKey: String,
+                accessToken: String,
+                bucket: String,
+                objectPath: String,
+                bytes: ByteArray
+            ): com.example.data.sync.SyncHttpResponse {
+                if (accessToken == "old_jwt") return com.example.data.sync.SyncHttpResponse(401, "expired")
+                storedObjects[objectPath] = bytes
+                return com.example.data.sync.SyncHttpResponse(200, """{"Key":"$objectPath"}""")
+            }
+
+            override suspend fun listObjects(
+                supabaseUrl: String,
+                anonKey: String,
+                accessToken: String,
+                bucket: String,
+                prefix: String
+            ): com.example.data.sync.SyncHttpResponse = com.example.data.sync.SyncHttpResponse(
+                200,
+                """[{"name":"bakery.bco","updated_at":"2026-12-09T00:00:00Z","metadata":{"size":${exported.archiveBytes.size}}}]"""
+            )
+
+            override suspend fun downloadObject(
+                supabaseUrl: String,
+                anonKey: String,
+                accessToken: String,
+                bucket: String,
+                objectPath: String
+            ): Pair<Int, ByteArray> = 200 to (storedObjects[objectPath] ?: ByteArray(0))
+        }
+
+        val cloudClient = com.example.data.backup.CloudBackupStorageClient(auth, storageTransport)
+
+        // Plaintext upload must fail closed before network
+        assertTrue(cloudClient.uploadEncryptedBackup("{\"plaintext\":true}".toByteArray(), "evil.json").isFailure)
+        assertTrue(storedObjects.isEmpty())
+
+        // Encrypted BCO_ENC1 upload refreshes 401 -> succeeds under uid folder with .bco suffix
+        val savedName = cloudClient.uploadEncryptedBackup(exported.archiveBytes, "../bakery").getOrThrow()
+        assertEquals("bakery.bco", savedName)
+        assertTrue(storedObjects.containsKey("44444444-4444-4444-4444-444444444444/bakery.bco"))
+
+        val listed = cloudClient.listEncryptedBackups().getOrThrow()
+        assertEquals(1, listed.size)
+        assertEquals("bakery.bco", listed.first().name)
+
+        val downloaded = cloudClient.downloadEncryptedBackup("bakery.bco").getOrThrow()
+        assertArrayEquals(exported.archiveBytes, downloaded)
+    }
 }

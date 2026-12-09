@@ -134,6 +134,6 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         @VisibleForTesting
-        internal var containerFactory: (Context) -> AppContainer = { AppContainer(it) }
+        internal var containerFactory: (Context) -> AppContainer = { AppContainer.sharedInstance(it) }
     }
 }

@@ -697,13 +697,17 @@ class EncryptedBackupManager(
         var skipped = 0
 
         val ws = snapshot.payload.optJSONObject("ownerWorkspace")
+        val wsCreatedAt = ws?.takeIf { it.has("createdAt") && !it.isNull("createdAt") }?.optLong("createdAt")
+            ?: snapshot.exportedAtEpochMs
+        val wsUpdatedAt = ws?.takeIf { it.has("updatedAt") && !it.isNull("updatedAt") }?.optLong("updatedAt")
+            ?: System.currentTimeMillis()
         sdb.execSQL(
             "INSERT OR IGNORE INTO `owner_workspaces` (`ownerId`, `ownerName`, `createdAt`, `updatedAt`) VALUES (?, ?, ?, ?)",
             arrayOf<Any?>(
                 ownerId,
                 ws?.optString("ownerName")?.ifBlank { snapshot.archiveOwnerName } ?: snapshot.archiveOwnerName,
-                ws?.optLong("createdAt") ?: snapshot.exportedAtEpochMs,
-                ws?.optLong("updatedAt") ?: System.currentTimeMillis()
+                wsCreatedAt,
+                wsUpdatedAt
             )
         )
 

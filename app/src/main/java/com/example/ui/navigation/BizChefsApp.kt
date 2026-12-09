@@ -103,7 +103,11 @@ fun BizChefsApp(
                     channelSecretStore = container.channelSecretStore,
                     telegramBotClient = container.telegramBotClient,
                     unifiedInboxStore = container.unifiedInboxStore,
-                    cloudSyncCoordinator = container.cloudSyncCoordinator
+                    cloudSyncCoordinator = container.cloudSyncCoordinator,
+                    supabaseAuthClient = container.supabaseAuthClient,
+                    cloudBackupStorageClient = container.cloudBackupStorageClient,
+                    database = container.database,
+                    appContext = container.appContext
                 )
             }
         }
@@ -385,7 +389,11 @@ private fun AuthenticatedShell(
                             onOpenBackup = { navigateSecondary(AppRoutes.BACKUP) },
                             onSaveEdgeAiConfig = mainViewModel::saveEdgeAiConfig,
                             onSaveSyncConfig = mainViewModel::saveSyncConfig,
-                            onFlushSyncOutbox = mainViewModel::flushSyncOutbox
+                            onFlushSyncOutbox = mainViewModel::flushSyncOutbox,
+                            onSignInSupabase = mainViewModel::signInSupabase,
+                            onSignUpSupabase = mainViewModel::signUpSupabase,
+                            onRefreshSupabaseSession = mainViewModel::refreshSupabaseSession,
+                            onSignOutSupabase = mainViewModel::signOutSupabase
                         )
                     }
                     composable(AppRoutes.MORE) {
@@ -411,7 +419,10 @@ private fun AuthenticatedShell(
                                 mainViewModel.restoreBackupArchive(bytes, pass, file, null)
                             },
                             onNotify = mainViewModel::notifyStatus,
-                            onBack = { navController.popBackStack() }
+                            onBack = { navController.popBackStack() },
+                            onUploadCloudBackup = mainViewModel::uploadEncryptedBackupToCloud,
+                            onRefreshCloudBackups = mainViewModel::refreshCloudBackups,
+                            onDownloadCloudBackup = mainViewModel::downloadCloudBackupArchive
                         )
                     }
                     composable(AppRoutes.ASSISTANT) {
@@ -450,7 +461,12 @@ private fun AuthenticatedShell(
                             telegramConfig = state.telegramConfig,
                             inboxMessages = state.inboxMessages,
                             selectedBusinessId = state.session.selectedBusinessId,
-                            onSaveVerifyTelegram = mainViewModel::saveAndVerifyTelegramBot,
+                            onSaveVerifyTelegram = { token, chat ->
+                                mainViewModel.saveAndVerifyTelegramBot(token, chat)
+                            },
+                            onSaveVerifyTelegramWithEdge = { token, chat, allowed, edgeUrl, useEdge ->
+                                mainViewModel.saveAndVerifyTelegramBot(token, chat, allowed, edgeUrl, useEdge)
+                            },
                             onSendTelegramMessage = mainViewModel::sendTelegramMessage,
                             onPollTelegramUpdates = mainViewModel::pollTelegramUpdates,
                             onRetryInboxMessage = mainViewModel::retryInboxMessage,

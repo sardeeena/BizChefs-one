@@ -1,5 +1,6 @@
 package com.example.ui.viewmodel
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ai.EdgeAiConfig
@@ -7,6 +8,7 @@ import com.example.data.ai.EdgeAiConfigStore
 import com.example.data.ai.HybridAiRepository
 import com.example.data.backup.*
 import com.example.data.comms.*
+import com.example.data.local.BizChefsDatabase
 import com.example.data.local.ChannelSecretStore
 import com.example.data.local.TelegramSecretConfig
 import com.example.data.local.UnlockOutcome
@@ -36,6 +38,8 @@ data class DashboardUiState(
     val inboxMessages: List<UnifiedInboxMessage> = emptyList(),
     val syncConfig: SyncEndpointConfig = SyncEndpointConfig(),
     val syncOutbox: List<SyncOutboxItem> = emptyList(),
+    val supabaseSession: SupabaseAuthSession = SupabaseAuthSession(),
+    val cloudBackups: List<CloudBackupItem> = emptyList(),
     val statusMessage: String? = null,
     val authError: String? = null
 ) {
@@ -78,11 +82,16 @@ class MainViewModel(
     private val channelSecretStore: ChannelSecretStore? = null,
     private val telegramBotClient: TelegramBotClient? = null,
     private val unifiedInboxStore: UnifiedInboxStore? = null,
-    private val cloudSyncCoordinator: CloudSyncCoordinator? = null
+    private val cloudSyncCoordinator: CloudSyncCoordinator? = null,
+    private val supabaseAuthClient: SupabaseAuthClient? = null,
+    private val cloudBackupStorageClient: CloudBackupStorageClient? = null,
+    private val database: BizChefsDatabase? = null,
+    private val appContext: Context? = null
 ) : ViewModel() {
 
     private val _statusMessage = MutableStateFlow<String?>(null)
     private val _authError = MutableStateFlow<String?>(null)
+    private val _cloudBackups = MutableStateFlow<List<CloudBackupItem>>(emptyList())
 
     private val coreFlows = combine(
         repository.sessionFlow,
@@ -131,7 +140,9 @@ class MainViewModel(
         channelSecretStore?.telegramSecretFlow ?: flowOf(TelegramSecretConfig()),
         inboxFlow,
         cloudSyncCoordinator?.configFlow ?: flowOf(SyncEndpointConfig()),
-        syncOutboxFlow
+        syncOutboxFlow,
+        supabaseAuthClient?.sessionFlow ?: flowOf(SupabaseAuthSession()),
+        _cloudBackups
     ) { arr ->
         @Suppress("UNCHECKED_CAST")
         ServicesTuple(
@@ -140,7 +151,9 @@ class MainViewModel(
             telegramConfig = arr[2] as TelegramSecretConfig,
             inboxMessages = arr[3] as List<UnifiedInboxMessage>,
             syncConfig = arr[4] as SyncEndpointConfig,
-            syncOutbox = arr[5] as List<SyncOutboxItem>
+            syncOutbox = arr[5] as List<SyncOutboxItem>,
+            supabaseSession = arr[6] as SupabaseAuthSession,
+            cloudBackups = arr[7] as List<CloudBackupItem>
         )
     }
 
@@ -172,6 +185,8 @@ class MainViewModel(
             inboxMessages = svc.inboxMessages,
             syncConfig = svc.syncConfig,
             syncOutbox = svc.syncOutbox,
+            supabaseSession = svc.supabaseSession,
+            cloudBackups = svc.cloudBackups,
             statusMessage = msg,
             authError = authErr
         )
@@ -194,6 +209,33 @@ class MainViewModel(
 
     private fun localized(en: String, ar: String): String =
         if (uiState.value.session.language == AppLanguage.ARABIC) ar else en
+
+    private fun scheduleBackgroundSync(ownerId: String) {
+        val ctx = appContext ?: return
+        val session = uiState.value.supabaseSession
+        val syncCfg = uiState.value.syncConfig
+        if (!session.isAuthenticated && !syncCfg.isConfigured) return
+        try {
+            SyncScheduler.enqueueOneTime(ctx, ownerId)
+        } catch (_: Exception) {
+            // WorkManager may not be initialized in isolated Robolectric/unit test harnesses
+        }
+    }
+
+    private suspend fun enqueueMutation(
+        ownerId: String,
+        table: String,
+        entityId: String,
+        payload: JSONObject
+    ) {
+        cloudSyncCoordinator?.enqueueLocalMutation(
+            ownerId = ownerId,
+            entityTable = table,
+            entityId = entityId,
+            payloadJson = payload.toString()
+        )
+        scheduleBackgroundSync(ownerId)
+    }
 
     fun initializeOwner(name: String, email: String, pin: String) {
         viewModelScope.launch {
@@ -322,11 +364,11 @@ class MainViewModel(
         viewModelScope.launch {
             val res = repository.createBusiness(name, industry, currency, description)
             res.onSuccess { biz ->
-                cloudSyncCoordinator?.enqueueLocalMutation(
+                enqueueMutation(
                     ownerId = biz.ownerId,
-                    entityTable = "businesses",
+                    table = "businesses",
                     entityId = biz.id,
-                    payloadJson = JSONObject().apply {
+                    payload = JSONObject().apply {
                         put("id", biz.id)
                         put("name", biz.name)
                         put("industry", biz.industry)
@@ -334,7 +376,7 @@ class MainViewModel(
                         put("description", biz.description)
                         put("active", biz.active)
                         put("created_at", biz.createdAt)
-                    }.toString()
+                    }
                 )
             }
             _statusMessage.value = res.fold(
@@ -346,7 +388,27 @@ class MainViewModel(
 
     fun deactivateBusiness(businessId: String) {
         viewModelScope.launch {
+            val ownerId = uiState.value.session.ownerId
+            val existing = uiState.value.businesses.firstOrNull { it.id == businessId }
             val res = repository.deactivateBusiness(businessId)
+            res.onSuccess {
+                if (existing != null && ownerId.isNotBlank()) {
+                    enqueueMutation(
+                        ownerId = ownerId,
+                        table = "businesses",
+                        entityId = existing.id,
+                        payload = JSONObject().apply {
+                            put("id", existing.id)
+                            put("name", existing.name)
+                            put("industry", existing.industry)
+                            put("currency", existing.currency)
+                            put("description", existing.description)
+                            put("active", false)
+                            put("created_at", existing.createdAt)
+                        }
+                    )
+                }
+            }
             _statusMessage.value = res.fold(
                 onSuccess = {
                     localized(
@@ -367,7 +429,27 @@ class MainViewModel(
         canApprove: Boolean
     ) {
         viewModelScope.launch {
+            val ownerId = uiState.value.session.ownerId
             val res = repository.addBusinessMember(businessId, fullName, email, role, canApprove)
+            res.onSuccess {
+                val latest = database?.businessMemberDao()?.observeMembersForOwner(businessId, ownerId)?.firstOrNull()?.firstOrNull()
+                if (latest != null && ownerId.isNotBlank()) {
+                    enqueueMutation(
+                        ownerId = ownerId,
+                        table = "business_members",
+                        entityId = latest.id,
+                        payload = JSONObject().apply {
+                            put("id", latest.id)
+                            put("business_id", latest.businessId)
+                            put("full_name", latest.fullName)
+                            put("email", latest.email)
+                            put("role", latest.role)
+                            put("can_approve_agent_actions", latest.canApproveAgentActions)
+                            put("added_at", latest.addedAt)
+                        }
+                    )
+                }
+            }
             _statusMessage.value = res.fold(
                 onSuccess = { localized("Member added to business workspace.", "تمت إضافة العضو إلى مساحة الشركة.") },
                 onFailure = { err -> err.message ?: localized("Unable to add member.", "تعذر إضافة العضو.") }
@@ -385,6 +467,25 @@ class MainViewModel(
     ) {
         viewModelScope.launch {
             val res = repository.createAiAgent(businessId, name, role, responsibilities, permissions, requireApproval)
+            res.onSuccess { agent ->
+                enqueueMutation(
+                    ownerId = agent.ownerId,
+                    table = "ai_agents",
+                    entityId = agent.id,
+                    payload = JSONObject().apply {
+                        put("id", agent.id)
+                        put("business_id", agent.businessId ?: JSONObject.NULL)
+                        put("name", agent.name)
+                        put("role", agent.role.name)
+                        put("responsibilities", agent.responsibilities)
+                        put("permissions_csv", agent.permissions.joinToString(",") { it.name })
+                        put("require_owner_approval", agent.requireOwnerApproval)
+                        put("status", agent.status.name)
+                        put("last_active_at", agent.lastActiveAt ?: JSONObject.NULL)
+                        put("created_at", agent.createdAt)
+                    }
+                )
+            }
             _statusMessage.value = res.fold(
                 onSuccess = { agent -> localized("AI Employee '${agent.name}' created.", "تم إنشاء موظف الذكاء «${agent.name}».") },
                 onFailure = { err -> err.message ?: localized("Unable to create AI agent.", "تعذر إنشاء وكيل الذكاء.") }
@@ -394,7 +495,31 @@ class MainViewModel(
 
     fun toggleAgentStatus(agentId: String) {
         viewModelScope.launch {
+            val ownerId = uiState.value.session.ownerId
+            val existing = uiState.value.agents.firstOrNull { it.id == agentId }
             val res = repository.toggleAgentStatus(agentId)
+            res.onSuccess {
+                if (existing != null && ownerId.isNotBlank()) {
+                    val toggled = if (existing.status == AgentStatus.ACTIVE) AgentStatus.SUSPENDED else AgentStatus.ACTIVE
+                    enqueueMutation(
+                        ownerId = ownerId,
+                        table = "ai_agents",
+                        entityId = existing.id,
+                        payload = JSONObject().apply {
+                            put("id", existing.id)
+                            put("business_id", existing.businessId ?: JSONObject.NULL)
+                            put("name", existing.name)
+                            put("role", existing.role.name)
+                            put("responsibilities", existing.responsibilities)
+                            put("permissions_csv", existing.permissions.joinToString(",") { it.name })
+                            put("require_owner_approval", existing.requireOwnerApproval)
+                            put("status", toggled.name)
+                            put("last_active_at", existing.lastActiveAt ?: JSONObject.NULL)
+                            put("created_at", existing.createdAt)
+                        }
+                    )
+                }
+            }
             res.onFailure { _statusMessage.value = it.message }
         }
     }
@@ -410,11 +535,11 @@ class MainViewModel(
             val ownerId = uiState.value.session.ownerId
             val res = repository.createTask(businessId, assignedAgentId, title, notes, priority)
             res.onSuccess { task ->
-                cloudSyncCoordinator?.enqueueLocalMutation(
+                enqueueMutation(
                     ownerId = ownerId,
-                    entityTable = "business_tasks",
+                    table = "business_tasks",
                     entityId = task.id,
-                    payloadJson = JSONObject().apply {
+                    payload = JSONObject().apply {
                         put("id", task.id)
                         put("business_id", task.businessId ?: JSONObject.NULL)
                         put("assigned_agent_id", task.assignedAgentId ?: JSONObject.NULL)
@@ -424,7 +549,7 @@ class MainViewModel(
                         put("priority", task.priority.name)
                         put("due_at", task.dueAt)
                         put("created_at", task.createdAt)
-                    }.toString()
+                    }
                 )
             }
             _statusMessage.value = res.fold(
@@ -442,14 +567,59 @@ class MainViewModel(
             TaskStatus.BLOCKED -> TaskStatus.IN_PROGRESS
         }
         viewModelScope.launch {
+            val ownerId = uiState.value.session.ownerId
             val res = repository.updateTaskStatus(task.id, next)
+            res.onSuccess {
+                if (ownerId.isNotBlank()) {
+                    enqueueMutation(
+                        ownerId = ownerId,
+                        table = "business_tasks",
+                        entityId = task.id,
+                        payload = JSONObject().apply {
+                            put("id", task.id)
+                            put("business_id", task.businessId ?: JSONObject.NULL)
+                            put("assigned_agent_id", task.assignedAgentId ?: JSONObject.NULL)
+                            put("title", task.title)
+                            put("notes", task.notes)
+                            put("status", next.name)
+                            put("priority", task.priority.name)
+                            put("due_at", task.dueAt)
+                            put("created_at", task.createdAt)
+                        }
+                    )
+                }
+            }
             res.onFailure { _statusMessage.value = it.message }
         }
     }
 
     fun resolveApproval(approvalId: String, approved: Boolean) {
         viewModelScope.launch {
+            val ownerId = uiState.value.session.ownerId
             val res = repository.resolveApproval(approvalId, approved)
+            res.onSuccess {
+                val updated = database?.approvalRequestDao()?.getByIdForOwner(approvalId, ownerId)
+                if (updated != null && ownerId.isNotBlank()) {
+                    enqueueMutation(
+                        ownerId = ownerId,
+                        table = "approval_requests",
+                        entityId = updated.id,
+                        payload = JSONObject().apply {
+                            put("id", updated.id)
+                            put("business_id", updated.businessId ?: JSONObject.NULL)
+                            put("agent_id", updated.agentId)
+                            put("action_type", updated.actionType)
+                            put("summary", updated.summary)
+                            put("payload_json", updated.payloadJson)
+                            put("payload_hash", updated.payloadHash)
+                            put("action_id", updated.actionId)
+                            put("status", updated.status)
+                            put("resolved_at", updated.resolvedAt ?: JSONObject.NULL)
+                            put("created_at", updated.createdAt)
+                        }
+                    )
+                }
+            }
             _statusMessage.value = res.fold(
                 onSuccess = {
                     if (approved) localized("Action approved and executed.", "تمت الموافقة وتنفيذ الإجراء.")
@@ -471,11 +641,11 @@ class MainViewModel(
             val ownerId = uiState.value.session.ownerId
             val res = repository.logFinancialRecord(businessId, entryType, title, amountText, currency)
             res.onSuccess { rec ->
-                cloudSyncCoordinator?.enqueueLocalMutation(
+                enqueueMutation(
                     ownerId = ownerId,
-                    entityTable = "financial_records",
+                    table = "financial_records",
                     entityId = rec.id,
-                    payloadJson = JSONObject().apply {
+                    payload = JSONObject().apply {
                         put("id", rec.id)
                         put("business_id", rec.businessId)
                         put("entry_type", rec.entryType.name)
@@ -484,7 +654,7 @@ class MainViewModel(
                         put("currency", rec.currency)
                         put("verified_source", rec.verifiedSource)
                         put("recorded_at", rec.recordedAt)
-                    }.toString()
+                    }
                 )
             }
             _statusMessage.value = res.fold(
@@ -503,7 +673,30 @@ class MainViewModel(
         requireApproval: Boolean
     ) {
         viewModelScope.launch {
+            val ownerId = uiState.value.session.ownerId
             val res = repository.createAutomationRule(businessId, name, trigger, conditionText, action, requireApproval)
+            res.onSuccess { rule ->
+                if (ownerId.isNotBlank()) {
+                    enqueueMutation(
+                        ownerId = ownerId,
+                        table = "automation_rules",
+                        entityId = rule.id,
+                        payload = JSONObject().apply {
+                            put("id", rule.id)
+                            put("business_id", rule.businessId ?: JSONObject.NULL)
+                            put("name", rule.name)
+                            put("trigger_type", rule.trigger.name)
+                            put("condition_text", rule.conditionText)
+                            put("action_type", rule.action.name)
+                            put("require_approval", rule.requireApproval)
+                            put("enabled", rule.enabled)
+                            put("max_retries", rule.maxRetries)
+                            put("last_run_at", rule.lastRunAt ?: JSONObject.NULL)
+                            put("created_at", rule.createdAt)
+                        }
+                    )
+                }
+            }
             _statusMessage.value = res.fold(
                 onSuccess = { localized("Automation '${it.name}' saved.", "تم حفظ الأتمتة «${it.name}».") },
                 onFailure = { err -> err.message ?: localized("Unable to save automation.", "تعذر حفظ الأتمتة.") }
@@ -513,14 +706,59 @@ class MainViewModel(
 
     fun toggleAutomationRule(ruleId: String, enabled: Boolean) {
         viewModelScope.launch {
+            val ownerId = uiState.value.session.ownerId
+            val existing = uiState.value.automationRules.firstOrNull { it.id == ruleId }
             val res = repository.toggleAutomationRule(ruleId, enabled)
+            res.onSuccess {
+                if (existing != null && ownerId.isNotBlank()) {
+                    enqueueMutation(
+                        ownerId = ownerId,
+                        table = "automation_rules",
+                        entityId = existing.id,
+                        payload = JSONObject().apply {
+                            put("id", existing.id)
+                            put("business_id", existing.businessId ?: JSONObject.NULL)
+                            put("name", existing.name)
+                            put("trigger_type", existing.trigger.name)
+                            put("condition_text", existing.conditionText)
+                            put("action_type", existing.action.name)
+                            put("require_approval", existing.requireApproval)
+                            put("enabled", enabled)
+                            put("max_retries", existing.maxRetries)
+                            put("last_run_at", existing.lastRunAt ?: JSONObject.NULL)
+                            put("created_at", existing.createdAt)
+                        }
+                    )
+                }
+            }
             res.onFailure { _statusMessage.value = it.message }
         }
     }
 
     fun executeAutomationNow(rule: AutomationRule) {
         viewModelScope.launch {
+            val ownerId = uiState.value.session.ownerId
             val res = repository.executeAutomationNow(rule)
+            res.onSuccess { log ->
+                if (ownerId.isNotBlank()) {
+                    enqueueMutation(
+                        ownerId = ownerId,
+                        table = "automation_logs",
+                        entityId = log.id,
+                        payload = JSONObject().apply {
+                            put("id", log.id)
+                            put("rule_id", log.ruleId)
+                            put("business_id", log.businessId ?: JSONObject.NULL)
+                            put("rule_name", log.ruleName)
+                            put("status", log.outcome.name)
+                            put("message", log.message)
+                            put("attempt_number", log.attemptCount)
+                            put("idempotency_key", log.idempotencyKey)
+                            put("executed_at", log.timestamp)
+                        }
+                    )
+                }
+            }
             _statusMessage.value = res.fold(
                 onSuccess = { it.message },
                 onFailure = { err -> err.message ?: localized("Automation dispatch failed.", "تعذر تشغيل الأتمتة.") }
@@ -530,7 +768,26 @@ class MainViewModel(
 
     fun saveChannelConfig(channel: CommunicationChannel, account: String, connected: Boolean) {
         viewModelScope.launch {
+            val ownerId = uiState.value.session.ownerId
             val res = repository.saveChannelConfig(channel, account, connected)
+            res.onSuccess {
+                if (ownerId.isNotBlank()) {
+                    enqueueMutation(
+                        ownerId = ownerId,
+                        table = "channel_configs",
+                        entityId = "chan_${ownerId}_${channel.name}",
+                        payload = JSONObject().apply {
+                            put("channel", channel.name)
+                            put("configured_account", account.trim())
+                            put(
+                                "status",
+                                if (connected && account.isNotBlank()) IntegrationStatus.CONNECTED.name else IntegrationStatus.NOT_CONNECTED.name
+                            )
+                            put("updated_at", System.currentTimeMillis())
+                        }
+                    )
+                }
+            }
             val title = if (uiState.value.session.language == AppLanguage.ARABIC) channel.titleAr else channel.titleEn
             _statusMessage.value = res.fold(
                 onSuccess = { localized("$title configuration updated.", "تم تحديث إعدادات $title.") },
@@ -565,11 +822,29 @@ class MainViewModel(
 
     fun markNotificationRead(id: String) {
         viewModelScope.launch {
+            val ownerId = uiState.value.session.ownerId
+            val existing = uiState.value.notifications.firstOrNull { it.id == id }
             repository.markNotificationRead(id)
+            if (existing != null && ownerId.isNotBlank()) {
+                enqueueMutation(
+                    ownerId = ownerId,
+                    table = "notifications",
+                    entityId = existing.id,
+                    payload = JSONObject().apply {
+                        put("id", existing.id)
+                        put("business_id", existing.businessId ?: JSONObject.NULL)
+                        put("title", existing.title)
+                        put("message", existing.body)
+                        put("severity", existing.severity.name)
+                        put("is_read", true)
+                        put("created_at", existing.createdAt)
+                    }
+                )
+            }
         }
     }
 
-    // --- Phase 4: Encrypted Backup & Restore ---
+    // --- Phase 4: Portable Encrypted Backup & Cloud .bco Storage ---
     suspend fun exportEncryptedArchiveBytes(
         passphrase: String,
         fileDisplayName: String
@@ -610,6 +885,43 @@ class MainViewModel(
         return res
     }
 
+    fun uploadEncryptedBackupToCloud(passphrase: String, fileDisplayName: String = "bizchefs-one-cloud.bco") {
+        val mgr = backupManager ?: return
+        val cloud = cloudBackupStorageClient ?: return
+        viewModelScope.launch {
+            val exported = mgr.exportEncryptedBackup(passphrase.toCharArray(), fileDisplayName)
+            exported.onFailure { err ->
+                _statusMessage.value = err.message ?: localized("Unable to export backup.", "تعذر تصدير النسخة الاحتياطية.")
+                return@launch
+            }
+            val res = cloud.uploadEncryptedBackup(exported.getOrThrow().archiveBytes, fileDisplayName)
+            res.onSuccess { savedName ->
+                refreshCloudBackups()
+                _statusMessage.value = localized(
+                    "Uploaded encrypted archive '$savedName' to private Supabase vault.",
+                    "تم رفع الأرشيف المشفر «$savedName» إلى خزنة Supabase الخاصة."
+                )
+            }.onFailure { err ->
+                _statusMessage.value = err.message ?: localized("Cloud backup upload failed.", "فشل رفع النسخة المشفرة.")
+            }
+        }
+    }
+
+    fun refreshCloudBackups() {
+        val cloud = cloudBackupStorageClient ?: return
+        viewModelScope.launch {
+            cloud.listEncryptedBackups()
+                .onSuccess { _cloudBackups.value = it }
+                .onFailure { _statusMessage.value = it.message }
+        }
+    }
+
+    suspend fun downloadCloudBackupArchive(fileName: String): Result<ByteArray> {
+        val cloud = cloudBackupStorageClient
+            ?: return Result.failure(IllegalStateException("Cloud backup storage unavailable."))
+        return cloud.downloadEncryptedBackup(fileName)
+    }
+
     fun notifyStatus(message: String) {
         _statusMessage.value = message
     }
@@ -631,21 +943,64 @@ class MainViewModel(
         }
     }
 
-    // --- Phase 6: Telegram Bot API & Unified Inbox ---
-    fun saveAndVerifyTelegramBot(botToken: String, chatId: String) {
+    // --- Phase 6: Telegram Bot API (Direct or Server-Side Edge Dispatch) & Unified Inbox ---
+    fun saveAndVerifyTelegramBot(
+        botToken: String,
+        chatId: String,
+        allowedChatIdsCsv: String? = null,
+        edgeDispatchUrl: String? = null,
+        useServerEdgeMode: Boolean? = null
+    ) {
         val store = channelSecretStore ?: return
         val client = telegramBotClient ?: return
         viewModelScope.launch {
-            store.saveTelegramSecret(botToken = botToken, defaultChatId = chatId)
+            try {
+                store.saveTelegramSecret(
+                    botToken = botToken,
+                    defaultChatId = chatId,
+                    allowedChatIdsCsv = allowedChatIdsCsv,
+                    edgeDispatchUrl = edgeDispatchUrl,
+                    useServerEdgeMode = useServerEdgeMode
+                )
+            } catch (e: Exception) {
+                _statusMessage.value = e.message
+                return@launch
+            }
+
+            val cfg = store.getTelegramSecret()
+            if (cfg.useServerEdgeMode) {
+                val jwt = supabaseAuthClient?.getValidAccessToken()?.getOrElse { err ->
+                    _statusMessage.value = err.message
+                    return@launch
+                }.orEmpty()
+                val verifyRes = client.verifyBotViaEdge(cfg.edgeDispatchUrl, jwt)
+                verifyRes.onSuccess { profile ->
+                    store.updateTelegramVerification(profile.username, System.currentTimeMillis())
+                    saveChannelConfig(
+                        CommunicationChannel.TELEGRAM,
+                        "Edge @${profile.username} • ${cfg.defaultChatId}",
+                        true
+                    )
+                    _statusMessage.value = localized(
+                        "Server Telegram Edge verified @${profile.username} (bot token stays off-device).",
+                        "تم التحقق من بوت تيليجرام السحابي @${profile.username} (الرمز محفوظ على الخادم)."
+                    )
+                }.onFailure { err ->
+                    saveChannelConfig(CommunicationChannel.TELEGRAM, cfg.defaultChatId, false)
+                    _statusMessage.value = err.message
+                }
+                return@launch
+            }
+
             if (botToken.isBlank()) {
-                repository.saveChannelConfig(CommunicationChannel.TELEGRAM, chatId.trim(), false)
+                saveChannelConfig(CommunicationChannel.TELEGRAM, chatId.trim(), false)
                 _statusMessage.value = localized("Telegram bot credentials cleared.", "تم مسح بيانات بوت تيليجرام.")
                 return@launch
             }
             val verifyRes = client.verifyBotToken(botToken)
             verifyRes.onSuccess { profile ->
                 store.updateTelegramVerification(profile.username, System.currentTimeMillis())
-                repository.saveChannelConfig(
+                saveChannelConfig(
                     CommunicationChannel.TELEGRAM,
                     "@${profile.username} • ${chatId.trim()}",
                     true
@@ -655,7 +1010,7 @@ class MainViewModel(
                     "تم التحقق من بوت تيليجرام @${profile.username}."
                 )
             }.onFailure { err ->
-                repository.saveChannelConfig(CommunicationChannel.TELEGRAM, chatId.trim(), false)
+                saveChannelConfig(CommunicationChannel.TELEGRAM, chatId.trim(), false)
                 _statusMessage.value = err.message
             }
         }
@@ -671,8 +1026,8 @@ class MainViewModel(
             val cfg = store.getTelegramSecret()
             if (!cfg.isConfigured) {
                 _statusMessage.value = localized(
-                    "Configure Telegram Bot token and Chat ID first.",
-                    "قم بإعداد رمز بوت تيليجرام ومعرّف المحادثة أولاً."
+                    "Configure Telegram Bot token/Edge endpoint and Chat ID first.",
+                    "قم بإعداد بوت تيليجرام ومعرّف المحادثة أولاً."
                 )
                 return@launch
             }
@@ -685,7 +1040,21 @@ class MainViewModel(
                 body = text,
                 dispatchState = MessageDispatchState.SENT
             )
-            val sendRes = client.sendMessage(cfg.botToken, cfg.defaultChatId, text)
+            val sendRes = if (cfg.useServerEdgeMode) {
+                val jwt = supabaseAuthClient?.getValidAccessToken()?.getOrElse {
+                    inbox.updateDispatchOutcome(
+                        ownerId = session.ownerId,
+                        messageId = record.id,
+                        dispatchState = MessageDispatchState.FAILED,
+                        failureReason = it.message ?: "Auth required"
+                    )
+                    _statusMessage.value = it.message
+                    return@launch
+                }.orEmpty()
+                client.sendMessageViaEdge(cfg.edgeDispatchUrl, jwt, cfg.defaultChatId, text)
+            } else {
+                client.sendMessage(cfg.botToken, cfg.defaultChatId, text)
+            }
             sendRes.onSuccess { result ->
                 inbox.updateDispatchOutcome(
                     ownerId = session.ownerId,
@@ -718,7 +1087,13 @@ class MainViewModel(
             val existing = inbox.getMessageById(ownerId, messageId) ?: return@launch
             if (existing.channel != CommunicationChannel.TELEGRAM) return@launch
             val cfg = store.getTelegramSecret()
-            val sendRes = client.sendMessage(cfg.botToken, existing.peerLabel.ifBlank { cfg.defaultChatId }, existing.body)
+            val targetChat = existing.peerLabel.ifBlank { cfg.defaultChatId }
+            val sendRes = if (cfg.useServerEdgeMode) {
+                val jwt = supabaseAuthClient?.getValidAccessToken()?.getOrNull().orEmpty()
+                client.sendMessageViaEdge(cfg.edgeDispatchUrl, jwt, targetChat, existing.body)
+            } else {
+                client.sendMessage(cfg.botToken, targetChat, existing.body)
+            }
             sendRes.onSuccess { result ->
                 inbox.updateDispatchOutcome(
                     ownerId = ownerId,
@@ -747,6 +1122,40 @@ class MainViewModel(
             val session = uiState.value.session
             if (!session.isUnlocked || session.ownerId.isBlank()) return@launch
             val cfg = store.getTelegramSecret()
+            if (cfg.useServerEdgeMode) {
+                val jwt = supabaseAuthClient?.getValidAccessToken()?.getOrElse {
+                    _statusMessage.value = it.message
+                    return@launch
+                }.orEmpty()
+                val edgeRes = client.fetchInboxViaEdge(cfg.edgeDispatchUrl, jwt)
+                edgeRes.onSuccess { rawMessages ->
+                    val filtered = client.filterAuthorizedUpdates(rawMessages, cfg.allowedChatIds)
+                    var recorded = 0
+                    filtered.accepted.forEach { msg ->
+                        val extId = "${msg.chatId}_${msg.messageId}"
+                        if (!inbox.containsExternalMessage(session.ownerId, CommunicationChannel.TELEGRAM, extId)) {
+                            inbox.recordMessage(
+                                ownerId = session.ownerId,
+                                businessId = session.selectedBusinessId,
+                                channel = CommunicationChannel.TELEGRAM,
+                                direction = InboxDirection.INBOUND,
+                                peerLabel = msg.senderLabel,
+                                body = msg.text,
+                                dispatchState = MessageDispatchState.DELIVERED,
+                                externalMessageId = extId,
+                                timestampEpochMs = msg.timestampEpochMs
+                            )
+                            recorded++
+                        }
+                    }
+                    _statusMessage.value = localized(
+                        "Synced $recorded Telegram message(s) (rejected ${filtered.rejectedUnauthorizedCount} unlisted).",
+                        "تمت مزامنة $recorded رسالة من تيليجرام (تم رفض ${filtered.rejectedUnauthorizedCount} غير مصرح بها)."
+                    )
+                }.onFailure { _statusMessage.value = it.message }
+                return@launch
+            }
+
             if (!cfg.hasToken) {
                 _statusMessage.value = localized("Enter a Telegram Bot token first.", "أدخل رمز بوت تيليجرام أولاً.")
                 return@launch
@@ -754,22 +1163,28 @@ class MainViewModel(
             val pollRes = client.fetchUpdates(cfg.botToken, cfg.lastUpdateOffset)
             pollRes.onSuccess { (updates, nextOffset) ->
                 store.updateTelegramOffset(nextOffset)
-                updates.forEach { msg ->
-                    inbox.recordMessage(
-                        ownerId = session.ownerId,
-                        businessId = session.selectedBusinessId,
-                        channel = CommunicationChannel.TELEGRAM,
-                        direction = InboxDirection.INBOUND,
-                        peerLabel = msg.senderLabel,
-                        body = msg.text,
-                        dispatchState = MessageDispatchState.DELIVERED,
-                        externalMessageId = "${msg.chatId}_${msg.messageId}",
-                        timestampEpochMs = msg.timestampEpochMs
-                    )
+                val filtered = client.filterAuthorizedUpdates(updates, cfg.allowedChatIds)
+                var recorded = 0
+                filtered.accepted.forEach { msg ->
+                    val extId = "${msg.chatId}_${msg.messageId}"
+                    if (!inbox.containsExternalMessage(session.ownerId, CommunicationChannel.TELEGRAM, extId)) {
+                        inbox.recordMessage(
+                            ownerId = session.ownerId,
+                            businessId = session.selectedBusinessId,
+                            channel = CommunicationChannel.TELEGRAM,
+                            direction = InboxDirection.INBOUND,
+                            peerLabel = msg.senderLabel,
+                            body = msg.text,
+                            dispatchState = MessageDispatchState.DELIVERED,
+                            externalMessageId = extId,
+                            timestampEpochMs = msg.timestampEpochMs
+                        )
+                        recorded++
+                    }
                 }
                 _statusMessage.value = localized(
-                    "Fetched ${updates.size} Telegram message(s).",
-                    "تم جلب ${updates.size} رسالة من تيليجرام."
+                    "Fetched $recorded authorized Telegram message(s) (rejected ${filtered.rejectedUnauthorizedCount} unlisted).",
+                    "تم جلب $recorded رسالة مصرح بها من تيليجرام (تم رفض ${filtered.rejectedUnauthorizedCount} غير مصرح بها)."
                 )
             }.onFailure { err ->
                 _statusMessage.value = err.message
@@ -777,7 +1192,54 @@ class MainViewModel(
         }
     }
 
-    // --- Phase 7: Offline-First Cloud Sync ---
+    // --- Phase 7: Supabase Auth + Bidirectional Offline-First Cloud Sync ---
+    fun signInSupabase(supabaseUrl: String, anonKey: String, email: String, password: String) {
+        val auth = supabaseAuthClient ?: return
+        viewModelScope.launch {
+            val res = auth.signIn(supabaseUrl, anonKey, email, password)
+            _statusMessage.value = res.fold(
+                onSuccess = {
+                    refreshCloudBackups()
+                    localized("Signed in to Supabase Auth as ${it.email}.", "تم تسجيل الدخول إلى Supabase باسم ${it.email}.")
+                },
+                onFailure = { it.message ?: localized("Supabase sign-in failed.", "تعذر تسجيل الدخول في Supabase.") }
+            )
+        }
+    }
+
+    fun signUpSupabase(supabaseUrl: String, anonKey: String, email: String, password: String) {
+        val auth = supabaseAuthClient ?: return
+        viewModelScope.launch {
+            val res = auth.signUp(supabaseUrl, anonKey, email, password)
+            _statusMessage.value = res.fold(
+                onSuccess = {
+                    localized("Supabase account created for ${it.email}.", "تم إنشاء حساب Supabase للبريد ${it.email}.")
+                },
+                onFailure = { it.message ?: localized("Supabase sign-up failed.", "تعذر إنشاء حساب Supabase.") }
+            )
+        }
+    }
+
+    fun refreshSupabaseSession() {
+        val auth = supabaseAuthClient ?: return
+        viewModelScope.launch {
+            val res = auth.refreshSession()
+            _statusMessage.value = res.fold(
+                onSuccess = { localized("Supabase JWT refreshed automatically.", "تم تجديد رمز Supabase بنجاح.") },
+                onFailure = { it.message ?: localized("Session refresh failed.", "فشل تجديد الجلسة.") }
+            )
+        }
+    }
+
+    fun signOutSupabase() {
+        val auth = supabaseAuthClient ?: return
+        viewModelScope.launch {
+            auth.signOut()
+            _cloudBackups.value = emptyList()
+            _statusMessage.value = localized("Signed out from Supabase Auth.", "تم تسجيل الخروج من Supabase.")
+        }
+    }
+
     fun saveSyncConfig(url: String, anonKey: String, accessToken: String, enabled: Boolean) {
         val sync = cloudSyncCoordinator ?: return
         viewModelScope.launch {
@@ -794,8 +1256,13 @@ class MainViewModel(
         viewModelScope.launch {
             val ownerId = uiState.value.session.ownerId
             if (ownerId.isBlank()) return@launch
-            val res = sync.flushOutbox(ownerId)
-            _statusMessage.value = res.summary
+            val db = database
+            val summary = if (db != null) {
+                sync.syncBidirectional(db, ownerId).summary
+            } else {
+                sync.flushOutbox(ownerId).summary
+            }
+            _statusMessage.value = summary
         }
     }
 
@@ -813,6 +1280,8 @@ class MainViewModel(
         val telegramConfig: TelegramSecretConfig,
         val inboxMessages: List<UnifiedInboxMessage>,
         val syncConfig: SyncEndpointConfig,
-        val syncOutbox: List<SyncOutboxItem>
+        val syncOutbox: List<SyncOutboxItem>,
+        val supabaseSession: SupabaseAuthSession,
+        val cloudBackups: List<CloudBackupItem>
     )
 }

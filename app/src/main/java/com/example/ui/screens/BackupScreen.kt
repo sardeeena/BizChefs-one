@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -55,7 +56,10 @@ fun BackupScreen(
     onInspectArchive: suspend (ByteArray, String, String) -> Result<RestorePreview>,
     onRestoreArchive: suspend (ByteArray, String, String) -> Result<RestoreResult>,
     onNotify: (String) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onUploadCloudBackup: (String, String) -> Unit = { _, _ -> },
+    onRefreshCloudBackups: () -> Unit = {},
+    onDownloadCloudBackup: suspend (String) -> Result<ByteArray> = { Result.failure(IllegalStateException("Cloud backup unavailable.")) }
 ) {
     BackHandler(onBack = onBack)
     val palette = MaterialTheme.bizChefs
@@ -63,6 +67,7 @@ fun BackupScreen(
     val scope = rememberCoroutineScope()
 
     var showExportDialog by remember { mutableStateOf(false) }
+    var exportForCloud by remember { mutableStateOf(false) }
     var pendingExportPassphrase by remember { mutableStateOf("") }
 
     var pendingOpenMode by remember { mutableStateOf(BackupOpenMode.VERIFY) }
@@ -77,61 +82,67 @@ fun BackupScreen(
     var previewForRestore by remember { mutableStateOf(false) }
     var isWorking by remember { mutableStateOf(false) }
 
-    val createDocumentLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
-    ) { uri: Uri? ->
-        val pass = pendingExportPassphrase
-        pendingExportPassphrase = ""
-        if (uri == null || pass.isEmpty()) return@rememberLauncherForActivityResult
+    val hasResultRegistry = LocalActivityResultRegistryOwner.current != null
 
-        val fileName = queryDisplayName(context, uri) ?: "bizchefs-one-backup.bco"
-        scope.launch {
-            isWorking = true
-            try {
-                val exportedRes = withContext(Dispatchers.IO) {
-                    onExportArchive(pass, fileName)
-                }
-                exportedRes.onSuccess { exported ->
-                    withContext(Dispatchers.IO) {
-                        context.contentResolver.openOutputStream(uri)?.use { out ->
-                            out.write(exported.archiveBytes)
-                            out.flush()
-                        } ?: throw IllegalStateException("Unable to open destination file.")
+    val createDocumentLauncher = if (hasResultRegistry) {
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+        ) { uri: Uri? ->
+            val pass = pendingExportPassphrase
+            pendingExportPassphrase = ""
+            if (uri == null || pass.isEmpty()) return@rememberLauncherForActivityResult
+
+            val fileName = queryDisplayName(context, uri) ?: "bizchefs-one-backup.bco"
+            scope.launch {
+                isWorking = true
+                try {
+                    val exportedRes = withContext(Dispatchers.IO) {
+                        onExportArchive(pass, fileName)
                     }
-                    onNotify("Encrypted backup exported (${exported.counts.totalRecords} records, SHA-256 ${exported.archiveSha256.take(10)}).")
-                }.onFailure { err ->
-                    onNotify(err.message ?: "Backup export failed.")
+                    exportedRes.onSuccess { exported ->
+                        withContext(Dispatchers.IO) {
+                            context.contentResolver.openOutputStream(uri)?.use { out ->
+                                out.write(exported.archiveBytes)
+                                out.flush()
+                            } ?: throw IllegalStateException("Unable to open destination file.")
+                        }
+                        onNotify("Encrypted backup exported (${exported.counts.totalRecords} records, SHA-256 ${exported.archiveSha256.take(10)}).")
+                    }.onFailure { err ->
+                        onNotify(err.message ?: "Backup export failed.")
+                    }
+                } catch (e: Exception) {
+                    onNotify(e.message ?: "Failed to write backup file.")
+                } finally {
+                    isWorking = false
                 }
-            } catch (e: Exception) {
-                onNotify(e.message ?: "Failed to write backup file.")
-            } finally {
-                isWorking = false
             }
         }
-    }
+    } else null
 
-    val openDocumentLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            isWorking = true
-            try {
-                val (name, bytes) = withContext(Dispatchers.IO) {
-                    val fileName = queryDisplayName(context, uri) ?: "backup.bco"
-                    val data = readUriBounded(context, uri)
-                    fileName to data
+    val openDocumentLauncher = if (hasResultRegistry) {
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.OpenDocument()
+        ) { uri: Uri? ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            scope.launch {
+                isWorking = true
+                try {
+                    val (name, bytes) = withContext(Dispatchers.IO) {
+                        val fileName = queryDisplayName(context, uri) ?: "backup.bco"
+                        val data = readUriBounded(context, uri)
+                        fileName to data
+                    }
+                    pickedFileName = name
+                    pickedFileBytes = bytes
+                    showOpenPassphraseDialog = true
+                } catch (e: Exception) {
+                    onNotify(e.message ?: "Unable to read selected backup file.")
+                } finally {
+                    isWorking = false
                 }
-                pickedFileName = name
-                pickedFileBytes = bytes
-                showOpenPassphraseDialog = true
-            } catch (e: Exception) {
-                onNotify(e.message ?: "Unable to read selected backup file.")
-            } finally {
-                isWorking = false
             }
         }
-    }
+    } else null
 
     LazyColumn(
         modifier = Modifier
@@ -195,8 +206,11 @@ fun BackupScreen(
             LuxuryCard {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
-                        onClick = { showExportDialog = true },
-                        enabled = !isWorking,
+                        onClick = {
+                            exportForCloud = false
+                            showExportDialog = true
+                        },
+                        enabled = !isWorking && createDocumentLauncher != null,
                         colors = ButtonDefaults.buttonColors(containerColor = BrandGold, contentColor = BrandGoldInk),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
@@ -213,9 +227,9 @@ fun BackupScreen(
                         onClick = {
                             pendingOpenMode = BackupOpenMode.VERIFY
                             onBeforeSystemIntent()
-                            openDocumentLauncher.launch(arrayOf("application/octet-stream", "*/*"))
+                            openDocumentLauncher?.launch(arrayOf("application/octet-stream", "*/*"))
                         },
-                        enabled = !isWorking,
+                        enabled = !isWorking && openDocumentLauncher != null,
                         modifier = Modifier
                             .fillMaxWidth()
                             .minimumInteractiveComponentSize()
@@ -230,9 +244,9 @@ fun BackupScreen(
                         onClick = {
                             pendingOpenMode = BackupOpenMode.RESTORE
                             onBeforeSystemIntent()
-                            openDocumentLauncher.launch(arrayOf("application/octet-stream", "*/*"))
+                            openDocumentLauncher?.launch(arrayOf("application/octet-stream", "*/*"))
                         },
-                        enabled = !isWorking,
+                        enabled = !isWorking && openDocumentLauncher != null,
                         modifier = Modifier
                             .fillMaxWidth()
                             .minimumInteractiveComponentSize()
@@ -241,6 +255,106 @@ fun BackupScreen(
                         Icon(Icons.Outlined.Restore, contentDescription = null, tint = palette.gold)
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.backup_restore_cta), color = palette.gold)
+                    }
+                }
+            }
+        }
+
+        // Private Cloud Encrypted Backup Vault (.bco)
+        item {
+            LuxuryCard {
+                Text(
+                    text = stringResource(R.string.backup_cloud_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = palette.textPrimary
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.backup_cloud_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textSecondary
+                )
+                Spacer(Modifier.height(10.dp))
+                if (!state.supabaseSession.isAuthenticated) {
+                    Text(
+                        text = stringResource(R.string.backup_cloud_signin_hint),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.amber
+                    )
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                exportForCloud = true
+                                showExportDialog = true
+                            },
+                            enabled = !isWorking,
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.elevated, contentColor = palette.gold),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("backup_cloud_upload_btn")
+                        ) {
+                            Text(stringResource(R.string.backup_cloud_upload_cta))
+                        }
+                        OutlinedButton(
+                            onClick = onRefreshCloudBackups,
+                            enabled = !isWorking,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("backup_cloud_refresh_btn")
+                        ) {
+                            Text(stringResource(R.string.backup_cloud_refresh_cta), color = palette.gold)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    if (state.cloudBackups.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.backup_cloud_empty),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.textMuted
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            state.cloudBackups.take(5).forEach { cloudItem ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = cloudItem.name,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = palette.textPrimary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TextButton(
+                                        onClick = {
+                                            pendingOpenMode = BackupOpenMode.RESTORE
+                                            scope.launch {
+                                                isWorking = true
+                                                try {
+                                                    val dl = withContext(Dispatchers.IO) {
+                                                        onDownloadCloudBackup(cloudItem.name)
+                                                    }
+                                                    dl.onSuccess { bytes ->
+                                                        pickedFileName = cloudItem.name
+                                                        pickedFileBytes = bytes
+                                                        showOpenPassphraseDialog = true
+                                                    }.onFailure { err ->
+                                                        onNotify(err.message ?: "Cloud download failed.")
+                                                    }
+                                                } finally {
+                                                    isWorking = false
+                                                }
+                                            }
+                                        }
+                                    ) {
+                                        Text(stringResource(R.string.backup_cloud_download_cta), color = palette.gold)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -340,10 +454,16 @@ fun BackupScreen(
                             pass1.length < 8 -> error = "Passphrase must be at least 8 characters."
                             pass1 != pass2 -> error = mismatchMsg
                             else -> {
-                                pendingExportPassphrase = pass1
                                 showExportDialog = false
-                                onBeforeSystemIntent()
-                                createDocumentLauncher.launch("bizchefs-one-backup.bco")
+                                if (exportForCloud) {
+                                    exportForCloud = false
+                                    val cloudFile = "bizchefs-one-${System.currentTimeMillis()}.bco"
+                                    onUploadCloudBackup(pass1, cloudFile)
+                                } else {
+                                    pendingExportPassphrase = pass1
+                                    onBeforeSystemIntent()
+                                    createDocumentLauncher?.launch("bizchefs-one-backup.bco")
+                                }
                             }
                         }
                     },

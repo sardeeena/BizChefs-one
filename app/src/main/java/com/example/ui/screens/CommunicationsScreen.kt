@@ -46,6 +46,7 @@ fun CommunicationsScreen(
     inboxMessages: List<UnifiedInboxMessage> = emptyList(),
     selectedBusinessId: String? = null,
     onSaveVerifyTelegram: (String, String) -> Unit = { _, _ -> },
+    onSaveVerifyTelegramWithEdge: ((String, String, String, String, Boolean) -> Unit)? = null,
     onSendTelegramMessage: (String, String?) -> Unit = { _, _ -> },
     onPollTelegramUpdates: () -> Unit = {},
     onRetryInboxMessage: (String) -> Unit = {},
@@ -62,6 +63,9 @@ fun CommunicationsScreen(
 
     var botTokenInput by remember(telegramConfig.botToken) { mutableStateOf(telegramConfig.botToken) }
     var chatIdInput by remember(telegramConfig.defaultChatId) { mutableStateOf(telegramConfig.defaultChatId) }
+    var allowedChatsInput by remember(telegramConfig.allowedChatIdsCsv) { mutableStateOf(telegramConfig.allowedChatIdsCsv) }
+    var edgeUrlInput by remember(telegramConfig.edgeDispatchUrl) { mutableStateOf(telegramConfig.edgeDispatchUrl) }
+    var useEdgeMode by remember(telegramConfig.useServerEdgeMode) { mutableStateOf(telegramConfig.useServerEdgeMode) }
     var telegramCompose by remember { mutableStateOf("") }
 
     LazyColumn(
@@ -129,17 +133,48 @@ fun CommunicationsScreen(
                     color = palette.textSecondary
                 )
                 Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = botTokenInput,
-                    onValueChange = { botTokenInput = it },
-                    label = { Text(stringResource(R.string.telegram_token_hint)) },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("telegram_token_input")
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.telegram_edge_mode_toggle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.textPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(
+                        checked = useEdgeMode,
+                        onCheckedChange = { useEdgeMode = it },
+                        modifier = Modifier.testTag("telegram_edge_mode_switch")
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                if (useEdgeMode) {
+                    OutlinedTextField(
+                        value = edgeUrlInput,
+                        onValueChange = { edgeUrlInput = it },
+                        label = { Text(stringResource(R.string.telegram_edge_url_hint)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("telegram_edge_url_input")
+                    )
+                } else {
+                    OutlinedTextField(
+                        value = botTokenInput,
+                        onValueChange = { botTokenInput = it },
+                        label = { Text(stringResource(R.string.telegram_token_hint)) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("telegram_token_input")
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = chatIdInput,
@@ -152,9 +187,32 @@ fun CommunicationsScreen(
                         .testTag("telegram_chat_input")
                 )
                 Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = allowedChatsInput,
+                    onValueChange = { allowedChatsInput = it },
+                    label = { Text(stringResource(R.string.telegram_allowed_chats_hint)) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("telegram_allowed_chats_input")
+                )
+                Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        onClick = { onSaveVerifyTelegram(botTokenInput, chatIdInput) },
+                        onClick = {
+                            if (onSaveVerifyTelegramWithEdge != null) {
+                                onSaveVerifyTelegramWithEdge(
+                                    botTokenInput,
+                                    chatIdInput,
+                                    allowedChatsInput,
+                                    edgeUrlInput,
+                                    useEdgeMode
+                                )
+                            } else {
+                                onSaveVerifyTelegram(botTokenInput, chatIdInput)
+                            }
+                        },
                         colors = ButtonDefaults.buttonColors(containerColor = BrandGold, contentColor = BrandGoldInk),
                         modifier = Modifier
                             .weight(1f)

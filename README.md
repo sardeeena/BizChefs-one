@@ -2,46 +2,45 @@
 
 **Package / Application ID:** `com.bizchefs.one`  
 **Tagline:** *Your AI. Your Phone. Your Entire World.*  
-**Platform:** Native Android (`minSdk 24` · `targetSdk 36` · Kotlin · Jetpack Compose · Material 3 · Room SQLite)
+**Platform:** Native Android (`minSdk 24` · `targetSdk 36` · Kotlin 2.5.0 · Jetpack Compose · Material 3 · Room 2.8.5 · WorkManager 2.12.0)
 
-BizChefs One is a local-first, single-owner personal and multi-business AI operating system built for zero-budget personal deployment on Android, with optional free-tier Supabase cloud AI and sync.
+BizChefs One is an offline-first, single-owner personal and multi-business AI operating system built for $0 deployment on an Android phone, backed locally by Room SQLite v4 + `AndroidKeyStore`, with optional Supabase free-tier Auth, Gemini 2.5 Flash Edge AI, bidirectional sync, private `.bco` cloud backups, and Telegram webhook/dispatch Edge Functions.
 
 ---
 
 ## Core Architecture
 
-- **Encrypted Owner Vault:** PBKDF2-HMAC-SHA256 + hardware-backed `AndroidKeyStore` AES-256-GCM sealing (`VaultPreferences`), in-memory unlock state, background lock, inactivity timeout, and persistent reboot-safe brute-force throttling.
-- **Multi-Business Isolation & Governance:** Strict owner + per-business tenant isolation (`BizChefsDatabase` v4 with 14 entities, 33 indexes, 42 SQLite triggers, non-destructive migrations `1→2→3→4`). Financial ledger and security audit trails are append-only.
-- **Two-Level AI Orchestration:**
-  - *Personal AI Operator* (Owner scope across businesses) & scoped *Business AI Employees* (`AgentRole`, granular `AgentPermission`, Owner approval gates).
-  - Supports local operator execution out of the box plus optional **Free-Tier Supabase Edge Function (`gemini-2.5-flash`)** via `HybridAiRepository` with daily free-tier cap protection (`50/day`) and zero-trust local permission verification.
-- **Encrypted Backup & Recovery (`.bco`):** Storage Access Framework (`CreateDocument`/`OpenDocument`) portable `BCO_ENC1` archives (PBKDF2 210k + AES-256-GCM with AAD over header metadata) supporting both active-workspace restore and clean-install restore with destination-device PIN re-binding.
-- **Telegram Bot API & Native Communication Handoffs:** Sealed Bot token storage (`ChannelSecretStore`), real HTTPS `/getMe`, `/sendMessage`, `/getUpdates` transport (`TelegramBotClient`), Unified Communication Inbox (`UnifiedInboxStore`), and honest `PREPARED` native app handoffs for WhatsApp, SMS, Phone, and Email.
-- **Offline-First Cloud Sync Outbox:** Owner-scoped encrypted outbox queue (`CloudSyncCoordinator`) with idempotency keys and non-overwriting `INSERT_ONLY` protection for financial records and audit logs, paired with ready-to-deploy Supabase RLS SQL migrations.
-- **Full Light / Dark Theme & Bilingual English / Arabic RTL:** Complete RTL layout directionality and `<plurals>` Arabic grammar support.
+- **Encrypted Owner Vault:** PBKDF2-HMAC-SHA256 (120k) + hardware-backed `AndroidKeyStore` AES-256-GCM sealing (`VaultPreferences`), in-memory unlock state, background lock, inactivity timeout, and reboot-safe brute-force throttling.
+- **Supabase Auth Session & Automatic Refresh:** `SupabaseAuthClient` supports email/password sign-up, sign-in, encrypted refresh-token persistence, mutex-serialized automatic JWT rotation within 90s of expiry, and fail-closed revocation lockout.
+- **Multi-Business Isolation & Governance:** Strict owner + per-business tenant isolation (`BizChefsDatabase` v4 with 14 entities, 33 indexes, 42 SQLite triggers, verified non-destructive migrations `1→2→3→4`). Financial ledger (`financial_records`) and audit trails (`audit_events`) are append-only.
+- **Two-Level AI Orchestration with Native Function Calling:**
+  - *Personal AI Operator* (Owner scope) & scoped *Business AI Employees* (`AgentRole`, granular `AgentPermission`, Owner approval gates).
+  - `/supabase/functions/gemini-assistant/index.ts` uses free-tier `gemini-2.5-flash` native Gemini `tools`/`functionDeclarations` (`create_task`, `summarize_business`, `list_approvals`) + Postgres RPC quota enforcement (`consume_ai_daily_quota`). Never embeds `GEMINI_API_KEY` in the APK.
+- **Bidirectional Offline-First Sync + WorkManager:** `CloudSyncCoordinator` pushes topologically ordered parent-before-child mutations (auto-refreshing expired JWTs and retrying once on HTTP 401), pulls remote owner updates inside a Room transaction, preserves unpushed local edits & append-only ledger/audit rows, and runs automatically via `SyncWorker` (`WorkManager 2.12.0`).
+- **Portable Encrypted Backups (`.bco`) & Cloud Vault:** SAF `BCO_ENC1` archives (PBKDF2 210k + AES-256-GCM + GCM AAD) work independently of device Keystore keys, plus `CloudBackupStorageClient` uploads/downloads **only** client-encrypted `.bco` blobs to private owner-scoped `encrypted-backups/<uid>/` storage.
+- **Hardened Telegram Webhook & Dispatch:** Supports server-side `TELEGRAM_BOT_TOKEN` via `telegram-webhook` (constant-time `X-Telegram-Bot-Api-Secret-Token` validation, `authorized_telegram_chats` allowlist, duplicate update/message protection) + authenticated `telegram-dispatch`, alongside hardware-sealed direct Bot API mode with local chat allowlist filtering.
 
 ---
 
-## Repository Highlights
+## Repository Map
 
 | Area | Path |
 |---|---|
-| Android App | `/app/src/main/java/com/example/` |
-| Room v4 Schema & Contract | `/app/schemas/`, `/docs/ROOM_V4_MIGRATION_CONTRACT.md` |
-| Encrypted Backup Engine & UI | `/app/src/main/java/com/example/data/backup/`, `BackupScreen.kt` |
-| Hybrid Edge AI & Supabase Artifacts | `EdgeAiBackend.kt`, `/supabase/migrations/001_bizchefs_one_schema.sql`, `/supabase/functions/gemini-assistant/index.ts` |
-| Telegram Bot API & Unified Inbox | `TelegramBotClient.kt`, `ChannelSecretStore.kt`, `UnifiedInboxStore.kt` |
-| Offline-First Sync Outbox | `CloudSyncCoordinator.kt` |
-| Permanent Signed Release CI & Keystore Script | `/.github/workflows/release-apk.yml`, `/scripts/generate_release_keystore.sh` |
-| Mobile Deployment & Security Docs | `/docs/DEPLOYMENT_AND_SIGNING.md`, `/docs/SECURITY_ARCHITECTURE.md` |
+| Android App & DI Container | `/app/src/main/java/com/example/`, `AppContainer.kt`, `MainViewModel.kt` |
+| Room v4 Schema & Migrations | `/app/schemas/`, `/docs/ROOM_V4_MIGRATION_CONTRACT.md` |
+| Supabase Auth, Bidirectional Sync & Worker | `SupabaseAuthClient.kt`, `CloudSyncCoordinator.kt`, `SyncWorker.kt` |
+| Portable Backup & Cloud `.bco` Storage | `EncryptedBackupManager.kt`, `CloudBackupStorageClient.kt`, `BackupScreen.kt` |
+| Gemini Edge AI & Telegram Clients | `EdgeAiBackend.kt`, `TelegramBotClient.kt`, `ChannelSecretStore.kt`, `UnifiedInboxStore.kt` |
+| Supabase SQL Migrations | `/supabase/migrations/001_bizchefs_one_schema.sql`, `/supabase/migrations/002_hardening_sync_and_telegram.sql` |
+| Supabase Edge Functions | `/supabase/functions/gemini-assistant/`, `/supabase/functions/telegram-webhook/`, `/supabase/functions/telegram-dispatch/` |
+| CI & Permanent Signed Release Workflows | `/.github/workflows/android-ci.yml`, `/.github/workflows/release-apk.yml` |
+| Mobile Deployment, Security & Walkthrough | `/docs/DEPLOYMENT_AND_SIGNING.md`, `/docs/SECURITY_ARCHITECTURE.md`, `/walkthrough.md` |
 
 ---
 
-## Verification & Building
+## Verification Commands
 
 ```bash
 python3 scripts/generate_fresh_install_v4.py
 gradle :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --console=plain
 ```
-
-> **Note on External Accounts:** Live Supabase Cloud AI/Sync, Telegram Bot API calls, and signed Release APK workflows require owner-provisioned credentials in-app (for Telegram/Supabase) or in GitHub Actions Secrets (`RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_PASSWORD`).

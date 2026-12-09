@@ -7,7 +7,10 @@ import com.example.data.ai.EdgeHttpTransport
 import com.example.data.ai.HttpUrlConnectionEdgeTransport
 import com.example.data.ai.HybridAiRepository
 import com.example.data.backup.BackupHistoryStore
+import com.example.data.backup.BackupStorageTransport
+import com.example.data.backup.CloudBackupStorageClient
 import com.example.data.backup.EncryptedBackupManager
+import com.example.data.backup.HttpUrlConnectionBackupStorageTransport
 import com.example.data.comms.AndroidCommunicationRegistry
 import com.example.data.comms.TelegramBotClient
 import com.example.data.comms.TelegramHttpTransport
@@ -19,7 +22,10 @@ import com.example.data.local.UiPreferences
 import com.example.data.local.VaultPreferences
 import com.example.data.repository.BizChefsRepository
 import com.example.data.sync.CloudSyncCoordinator
+import com.example.data.sync.HttpUrlConnectionSupabaseAuthTransport
 import com.example.data.sync.HttpUrlConnectionSyncTransport
+import com.example.data.sync.SupabaseAuthClient
+import com.example.data.sync.SupabaseAuthTransport
 import com.example.data.sync.SyncHttpTransport
 import com.example.data.voice.VoiceAndSpeechController
 import com.example.security.AndroidKeystoreCryptoBox
@@ -33,9 +39,11 @@ class AppContainer(
     vaultPreferencesOverride: VaultPreferences? = null,
     edgeTransportOverride: EdgeHttpTransport? = null,
     telegramTransportOverride: TelegramHttpTransport? = null,
-    syncTransportOverride: SyncHttpTransport? = null
+    syncTransportOverride: SyncHttpTransport? = null,
+    supabaseAuthTransportOverride: SupabaseAuthTransport? = null,
+    backupStorageTransportOverride: BackupStorageTransport? = null
 ) {
-    private val appContext = context.applicationContext
+    val appContext: Context = context.applicationContext
 
     val database: BizChefsDatabase by lazy {
         databaseOverride ?: BizChefsDatabase.getInstance(appContext)
@@ -70,6 +78,14 @@ class AppContainer(
         )
     }
 
+    val supabaseAuthClient: SupabaseAuthClient by lazy {
+        SupabaseAuthClient(
+            context = appContext,
+            cryptoBox = cryptoBox,
+            transport = supabaseAuthTransportOverride ?: HttpUrlConnectionSupabaseAuthTransport()
+        )
+    }
+
     val backupHistoryStore: BackupHistoryStore by lazy {
         BackupHistoryStore(appContext, cryptoBox)
     }
@@ -82,6 +98,13 @@ class AppContainer(
         )
     }
 
+    val cloudBackupStorageClient: CloudBackupStorageClient by lazy {
+        CloudBackupStorageClient(
+            supabaseAuthClient = supabaseAuthClient,
+            transport = backupStorageTransportOverride ?: HttpUrlConnectionBackupStorageTransport()
+        )
+    }
+
     val edgeAiConfigStore: EdgeAiConfigStore by lazy {
         EdgeAiConfigStore(appContext, cryptoBox)
     }
@@ -90,7 +113,8 @@ class AppContainer(
         HybridAiRepository(
             repository = repository,
             configStore = edgeAiConfigStore,
-            transport = edgeTransportOverride ?: HttpUrlConnectionEdgeTransport()
+            transport = edgeTransportOverride ?: HttpUrlConnectionEdgeTransport(),
+            supabaseAuthClient = supabaseAuthClient
         )
     }
 
@@ -102,7 +126,10 @@ class AppContainer(
     }
 
     val telegramBotClient: TelegramBotClient by lazy {
-        TelegramBotClient(telegramTransportOverride ?: HttpUrlConnectionTelegramTransport())
+        TelegramBotClient(
+            transport = telegramTransportOverride ?: HttpUrlConnectionTelegramTransport(),
+            edgeTransport = edgeTransportOverride ?: HttpUrlConnectionEdgeTransport()
+        )
     }
 
     val unifiedInboxStore: UnifiedInboxStore by lazy {
@@ -113,11 +140,22 @@ class AppContainer(
         CloudSyncCoordinator(
             context = appContext,
             cryptoBox = cryptoBox,
-            transport = syncTransportOverride ?: HttpUrlConnectionSyncTransport()
+            transport = syncTransportOverride ?: HttpUrlConnectionSyncTransport(),
+            supabaseAuthClient = supabaseAuthClient
         )
     }
 
     val voiceController: VoiceAndSpeechController by lazy {
         VoiceAndSpeechController(appContext)
+    }
+
+    companion object {
+        @Volatile
+        private var shared: AppContainer? = null
+
+        fun sharedInstance(context: Context): AppContainer =
+            shared ?: synchronized(this) {
+                shared ?: AppContainer(context.applicationContext).also { shared = it }
+            }
     }
 }
