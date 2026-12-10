@@ -37,7 +37,7 @@ On your Android phone (GitHub web/mobile -> **Repository -> Settings -> Secrets 
 ### Triggering a Signed Release from Android Phone
 1. Open the GitHub repository -> **Actions** -> **BizChefs One Signed Release APK**.
 2. Tap **Run workflow**.
-3. Enter a tag (e.g., `v1.0.2`) and leave **Attach APK to a non-public Draft GitHub Release** checked.
+3. Enter the initial tag `v1.0.0` (the workflow default). For every later release, increment `versionCode`, update `versionName`, and use the matching `vX.Y.Z` tag. and leave **Attach APK to a non-public Draft GitHub Release** checked.
 4. The workflow (`/.github/workflows/release-apk.yml`) enforces:
    - Fails fast if any of the 3 permanent signing secrets are missing.
    - Runs `./gradlew` equivalent (`gradle :app:testDebugUnitTest :app:lintDebug`).
