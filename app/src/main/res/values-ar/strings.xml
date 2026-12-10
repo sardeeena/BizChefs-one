@@ -311,7 +311,8 @@
 
     <!-- Edge AI & Cloud Sync -->
     <string name="edge_ai_title">خادم الذكاء السحابي (الباقة المجانية)</string>
-    <string name="edge_ai_desc">ربط اختياري مع دالة Supabase Edge لنموذج Gemini 2.5 Flash. لا يتم تخزين أي مفتاح API داخل التطبيق.</string>
+    <string name="edge_ai_desc">ربط اختياري مع دالة Supabase Edge لنموذج Gemini 3.5 Flash-Lite. لا يتم تخزين أي مفتاح API داخل التطبيق.</string>
+    <string name="edge_ai_privacy_warning">تنبيه الخصوصية: قد تستخدم Google محتوى طلبات ونتائج Gemini API ضمن الخطة المجانية لتحسين منتجاتها. لا ترسل بيانات أعمال سرية أو سجلات شخصية أو بيانات عملاء أو تفاصيل مالية أو كلمات مرور أو أسرار. استخدم الذكاء السحابي فقط مع معلومات تقبل مشاركتها مع Google.</string>
     <string name="edge_ai_url_hint">رابط دالة Supabase Edge (https://…)</string>
     <string name="edge_ai_jwt_hint">رمز جلسة Bearer JWT (اختياري)</string>
     <string name="edge_ai_cap_hint">الحد اليومي المجاني للطلبات (1–500)</string>
