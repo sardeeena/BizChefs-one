@@ -386,6 +386,12 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.textSecondary
                 )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.edge_ai_privacy_warning),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.gold
+                )
                 Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
                     value = edgeUrl,
