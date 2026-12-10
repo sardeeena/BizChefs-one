@@ -128,7 +128,7 @@ jobs:
           if-no-files-found: error
 
       - name: Attach signed APK to Draft GitHub Release (owner-only draft)
-        if: ${{ github.event.inputs.create_draft_release == true }}
+        if: ${{ inputs.create_draft_release }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.inputs.release_tag }}
