@@ -610,7 +610,7 @@ class CloudSyncCoordinator(
                 if (!tableFailed && page >= MAX_PULL_PAGES &&
                     combinedRows.length() >= PULL_PAGE_SIZE * MAX_PULL_PAGES
                 ) {
-                    val probe = transport.fetchTableRowsPage(
+                    var probe = transport.fetchTableRowsPage(
                         supabaseUrl = creds.supabaseUrl,
                         anonKey = creds.anonKey,
                         accessToken = creds.accessToken,
@@ -618,6 +618,20 @@ class CloudSyncCoordinator(
                         limit = 1,
                         offset = combinedRows.length()
                     )
+                    if (probe.statusCode == 401 && creds.viaAuthSession && supabaseAuthClient != null) {
+                        val refreshed = supabaseAuthClient.refreshSession()
+                        if (refreshed.isSuccess) {
+                            creds = creds.copy(accessToken = refreshed.getOrThrow().accessToken)
+                            probe = transport.fetchTableRowsPage(
+                                supabaseUrl = creds.supabaseUrl,
+                                anonKey = creds.anonKey,
+                                accessToken = creds.accessToken,
+                                table = table,
+                                limit = 1,
+                                offset = combinedRows.length()
+                            )
+                        }
+                    }
                     if (probe.statusCode !in 200..299 || !probe.body.trim().startsWith("[")) {
                         tableFailed = true
                     } else {
