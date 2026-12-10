@@ -605,12 +605,24 @@ class CloudSyncCoordinator(
                     offset += pageArr.length()
                     page++
                 }
-                // Never silently accept a truncated table when the defensive page ceiling is reached.
-                // A full final page means more rows may exist; discard this table's partial snapshot and retry later.
+                // At the page ceiling, probe one row beyond the accepted window.
+                // This distinguishes an exact 10,000-row table from a truncated larger table.
                 if (!tableFailed && page >= MAX_PULL_PAGES &&
                     combinedRows.length() >= PULL_PAGE_SIZE * MAX_PULL_PAGES
                 ) {
-                    tableFailed = true
+                    val probe = transport.fetchTableRowsPage(
+                        supabaseUrl = creds.supabaseUrl,
+                        anonKey = creds.anonKey,
+                        accessToken = creds.accessToken,
+                        table = table,
+                        limit = 1,
+                        offset = combinedRows.length()
+                    )
+                    if (probe.statusCode !in 200..299 || !probe.body.trim().startsWith("[")) {
+                        tableFailed = true
+                    } else {
+                        tableFailed = JSONArray(probe.body).length() > 0
+                    }
                 }
                 if (tableFailed) {
                     failedTables++
