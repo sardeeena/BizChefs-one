@@ -605,6 +605,13 @@ class CloudSyncCoordinator(
                     offset += pageArr.length()
                     page++
                 }
+                // Never silently accept a truncated table when the defensive page ceiling is reached.
+                // A full final page means more rows may exist; discard this table's partial snapshot and retry later.
+                if (!tableFailed && page >= MAX_PULL_PAGES &&
+                    combinedRows.length() >= PULL_PAGE_SIZE * MAX_PULL_PAGES
+                ) {
+                    tableFailed = true
+                }
                 if (tableFailed) {
                     failedTables++
                 } else {
