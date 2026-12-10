@@ -22,6 +22,10 @@ BizChefs One is an offline-first, single-owner personal and multi-business AI op
 
 ---
 
+## Gemini Free-Tier Privacy
+
+Cloud AI is optional and sends the assistant prompt and configured context to Gemini 3.5 Flash-Lite through the server-side Supabase Edge Function. Google's Gemini API pricing page marks Free-Tier content as usable to improve Google products. Do not send confidential business data, personal or customer records, financial details, passwords, or secrets through Cloud AI. The Settings screen displays this warning in English and Arabic before the endpoint configuration fields. The API key remains server-side and is sent in the `x-goog-api-key` header, not embedded in the APK or URL.
+
 ## Repository Map
 
 | Area | Path |
