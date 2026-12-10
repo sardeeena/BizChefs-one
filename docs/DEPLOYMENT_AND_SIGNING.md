@@ -16,11 +16,11 @@ chmod +x scripts/generate_release_keystore.sh
 ```
 
 This creates:
-1. `my-upload-key.jks` — 4096-bit RSA upload keystore (`alias=upload`, `validity=10000` days)
-2. `my-upload-key.jks.enc` — AES-256-CBC PBKDF2 offline encrypted recovery backup
-3. `release-keystore.b64.txt` — Base64 string for GitHub Actions secret
+1. `keystore-out/my-upload-key.jks` — 4096-bit RSA upload keystore (`alias=upload`, `validity=10000` days)
+2. `keystore-out/my-upload-key.jks.enc` — AES-256-CBC PBKDF2 offline encrypted recovery backup
+3. `keystore-out/RELEASE_KEYSTORE_BASE64.txt` — Base64 string for GitHub Actions secret
 
-Store `my-upload-key.jks.enc` in two independent locations (e.g., encrypted USB/Drive + Password Manager), and save the keystore password + backup passphrase in your Password Manager. Delete plaintext `.jks` and `.b64.txt` from temporary shell storage after uploading secrets.
+Store `keystore-out/my-upload-key.jks.enc` in two independent locations (e.g., encrypted USB/Drive + Password Manager), and save the keystore password + backup passphrase in your Password Manager. Delete `keystore-out/my-upload-key.jks` and `keystore-out/RELEASE_KEYSTORE_BASE64.txt` from temporary shell storage after uploading secrets.
 
 ---
 
@@ -30,31 +30,47 @@ On your Android phone (GitHub web/mobile -> **Repository -> Settings -> Secrets 
 
 | Secret Name | Value |
 |---|---|
-| `RELEASE_KEYSTORE_BASE64` | Contents of `release-keystore.b64.txt` |
+| `RELEASE_KEYSTORE_BASE64` | Contents of `keystore-out/RELEASE_KEYSTORE_BASE64.txt` |
 | `RELEASE_KEYSTORE_PASSWORD` | Keystore password chosen during script |
 | `RELEASE_KEY_PASSWORD` | Key password chosen during script |
 
 ### Triggering a Signed Release from Android Phone
 1. Open the GitHub repository -> **Actions** -> **BizChefs One Signed Release APK**.
 2. Tap **Run workflow**.
-3. Enter a tag (e.g., `v1.0.2`) and leave **Attach APK to a private Draft GitHub Release** checked.
+3. Enter the initial tag `v1.0.0` (the workflow default) and leave **Attach APK to a non-public Draft GitHub Release** checked. For every later release, increment `versionCode`, update `versionName`, and use the matching `vX.Y.Z` tag.
 4. The workflow (`/.github/workflows/release-apk.yml`) enforces:
    - Fails fast if any of the 3 permanent signing secrets are missing.
    - Runs `./gradlew` equivalent (`gradle :app:testDebugUnitTest :app:lintDebug`).
    - Builds R8-minified APK + AAB (`:app:assembleRelease :app:bundleRelease`).
    - Verifies signing cert (`apksigner verify`), 16 KB alignment (`zipalign -c -P 16 -v 4`), SHA-256 checksums (`SHA256SUMS.txt`), and cert fingerprint (`release-metadata.json`).
-   - Uploads private 90-day artifacts and attaches APK/checksums to a **Draft Release** (`draft: true`, never public).
+   - Does **not** upload production-signed files as general Actions artifacts. It attaches the APK, AAB, ProGuard mapping, checksums, and release metadata to a **Draft Release** (`draft: true`, not publicly published; visible only to repository users with write access). The checksum manifest covers every attached file except itself.
 
 ---
 
-## 3. GitHub Mobile Pull Request & Merge Workflow
+## 3. First Owner-Signed Installation — Protect Existing Local Data
+
+The permanent upload key is different from Android's development/debug signing key. Android will reject an APK update when the installed app has a different signing certificate.
+
+Before replacing any existing development/debug installation:
+
+1. Open BizChefs One and export a fresh encrypted `.bco` backup.
+2. Verify that the backup file exists and keep its passphrase separately in a password manager.
+3. Copy the backup to a safe location outside the app's private storage.
+4. Only after verifying the backup, uninstall the old development/debug build if Android refuses the signed APK as an update.
+5. Install the permanent owner-signed APK and restore the `.bco` backup.
+
+**Never uninstall the existing app before verifying the backup.** Uninstalling can erase the local Room database and app-private files.
+
+---
+
+## 4. GitHub Mobile Pull Request & Merge Workflow
 
 - Feature branches -> Pull Request -> `android-ci.yml` verifies Room v4 schema contract, unit tests, and Android Lint.
-- Use GitHub Mobile or web browser to review diffs, verify green CI checks, squash & merge, and run `release-apk.yml` for private APK installation.
+- Use GitHub Mobile or web browser to review diffs, verify green CI checks, squash & merge, and run `release-apk.yml` to attach the signed APK to a non-public Draft Release; only repository users with write access can view and download it.
 
 ---
 
-## 4. Free-Tier Cloud Auth, AI, Sync, Backups & Telegram (Optional Supabase Free)
+## 5. Free-Tier Cloud Auth, AI, Sync, Backups & Telegram (Optional Supabase Free)
 
 BizChefs One operates **100% locally at $0** out of the box. To optionally activate live cloud features across devices:
 
