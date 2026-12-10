@@ -16,3 +16,8 @@
 local.properties
 .env
 debug.keystore
+/keystore-out/
+/release-dist/
+*.jks
+*.jks.enc
+*KEYSTORE*BASE64*.txt
