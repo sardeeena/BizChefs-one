@@ -9,7 +9,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 
 const DAILY_FREE_CAP = 50;
 // Strictly pinned to eligible free-tier model; never fallback or escalate to paid tiers.
-const MODEL_ID = "gemini-2.5-flash";
+const MODEL_ID = "gemini-3.5-flash-lite";
 
 interface EdgeRequestBody {
   prompt: string;
@@ -194,12 +194,16 @@ serve(async (req: Request) => {
     };
   }
 
+  // Keep the API key in the header, never in the URL where it may be logged.
   const geminiEndpoint =
-    `https://generativelanguage.googleapis.com/v1beta/models/${MODEL_ID}:generateContent?key=${encodeURIComponent(geminiApiKey)}`;
+    `https://generativelanguage.googleapis.com/v1beta/models/${MODEL_ID}:generateContent`;
 
   const geminiResp = await fetch(geminiEndpoint, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": geminiApiKey,
+    },
     body: JSON.stringify(geminiRequest),
   });
 
