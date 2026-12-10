@@ -8,7 +8,7 @@ on:
         required: true
         default: 'v1.0.1'
       create_draft_release:
-        description: 'Attach APK to a private Draft GitHub Release (never published publicly)'
+        description: 'Attach APK to a non-public Draft GitHub Release (visible to repository users with write access)'
         type: boolean
         default: true
 
@@ -119,7 +119,7 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/bizchefs-release.jks" "$RUNNER_TEMP/cert-info.txt"
 
-      - name: Upload private workflow release artifact (90-day retention)
+      - name: Upload repository-scoped workflow release artifact (90-day retention; access follows repository permissions)
         uses: actions/upload-artifact@v4
         with:
           name: bizchefs-one-signed-${{ github.event.inputs.release_tag }}
@@ -127,7 +127,7 @@ jobs:
           retention-days: 90
           if-no-files-found: error
 
-      - name: Attach signed APK to Draft GitHub Release (owner-only draft)
+      - name: Attach signed APK to non-public Draft GitHub Release
         if: ${{ inputs.create_draft_release }}
         uses: softprops/action-gh-release@v2
         with:
