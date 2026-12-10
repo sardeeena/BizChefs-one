@@ -129,7 +129,7 @@
     <string name="assistant_scope_personal">المشغل الشخصي (صلاحية المالك)</string>
     <string name="assistant_scope_business">موظف ذكاء اصطناعي للشركة</string>
     <string name="assistant_business_fallback">شركة</string>
-    <string name="assistant_firebase_notice">وضع التشغيل المحلي: اربط خادم Supabase Edge AI المجاني من الإعدادات لتفعيل استدعاء أدوات Gemini 2.5 Flash الحية.</string>
+    <string name="assistant_firebase_notice">وضع التشغيل المحلي: اربط خادم Supabase Edge AI المجاني من الإعدادات لتفعيل استدعاء أدوات Gemini 3.5 Flash-Lite الحية.</string>
     <string name="assistant_thinking">جاري تحليل الطلب والصلاحيات…</string>
     <string name="assistant_input_hint">أعطِ أمراً للمشغل أو اطرح سؤالاً…</string>
     <string name="assistant_send">إرسال</string>
@@ -277,7 +277,7 @@
     <string name="support_subtitle">سلامة الأمان المحلي وتشخيص القدرات</string>
     <string name="support_diagnostics">تشخيص النظام</string>
     <string name="support_vault_kdf_label">خوارزمية خزنة المالك</string>
-    <string name="support_architecture_body">• التخزين: قاعدة بيانات Room SQLite v4 مشفرة مع ترقيات غير مدمرة + خزنة مالك محمية بـ AndroidKeyStore AES-GCM\n• طبقة السحابة والذكاء: محرك تشغيل محلي غير متصل؛ مع دعم اختياري لمصادقة ومزامنة Supabase المجانية ودوال Gemini 2.5 Flash Edge\n• عزل البيانات: حدود صارمة بين الشركات وسجل مالي وتدقيق إلحاقي\n• الصوت والتكامل: دعم الإملاء والنطق بالعربية والإنجليزية وروابط التطبيقات الأصلية وبوت تيليجرام</string>
+    <string name="support_architecture_body">• التخزين: قاعدة بيانات Room SQLite v4 مشفرة مع ترقيات غير مدمرة + خزنة مالك محمية بـ AndroidKeyStore AES-GCM\n• طبقة السحابة والذكاء: محرك تشغيل محلي غير متصل؛ مع دعم اختياري لمصادقة ومزامنة Supabase المجانية ودوال Gemini 3.5 Flash-Lite Edge\n• عزل البيانات: حدود صارمة بين الشركات وسجل مالي وتدقيق إلحاقي\n• الصوت والتكامل: دعم الإملاء والنطق بالعربية والإنجليزية وروابط التطبيقات الأصلية وبوت تيليجرام</string>
     <string name="common_save">حفظ</string>
     <string name="common_cancel">إلغاء</string>
     <string name="common_back">رجوع</string>
