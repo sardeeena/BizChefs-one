@@ -449,6 +449,95 @@ class CloudContractAndSyncHardeningTest {
     }
 
     @Test
+    fun `pagination accepts exactly 10000 rows and rejects 10001 without applying a partial snapshot`() = runBlocking {
+        val ui = UiPreferences(context, newDs("ui_page_boundary"))
+        val vault = VaultPreferences(context, ui, crypto, pbkdf2Iterations = 12_000, dataStore = newDs("vault_page_boundary"))
+        val repo = BizChefsRepository(db, vault, ui, AndroidCommunicationRegistry(context))
+        val session = repo.initializeOwner("Boundary Owner", "boundary@bizchefs.one", "4821").getOrThrow()
+
+        var remoteBusinessCount = 10_000
+        val probeOffsets = mutableListOf<Int>()
+        val transport = object : SyncHttpTransport {
+            override suspend fun pushOutboxRecord(
+                supabaseUrl: String,
+                anonKey: String,
+                accessToken: String,
+                table: String,
+                insertOnly: Boolean,
+                payloadJson: String
+            ): SyncHttpResponse = SyncHttpResponse(201, "")
+
+            override suspend fun fetchTableRowsPage(
+                supabaseUrl: String,
+                anonKey: String,
+                accessToken: String,
+                table: String,
+                limit: Int,
+                offset: Int
+            ): SyncHttpResponse {
+                if (table != "businesses") return SyncHttpResponse(200, "[]")
+                if (limit == 1) {
+                    probeOffsets += offset
+                    return if (remoteBusinessCount > offset) {
+                        SyncHttpResponse(
+                            200,
+                            """[{"id":"biz_overflow_10000","name":"Overflow","industry":"General","currency":"EGP","description":"","active":true,"created_at":999999}]"""
+                        )
+                    } else {
+                        SyncHttpResponse(200, "[]")
+                    }
+                }
+
+                val rows = JSONArray()
+                val endExclusive = minOf(offset + limit, remoteBusinessCount)
+                for (index in offset until endExclusive) {
+                    rows.put(
+                        JSONObject().apply {
+                            put("id", "biz_boundary_$index")
+                            put("name", "Boundary Business $index")
+                            put("industry", "General")
+                            put("currency", "EGP")
+                            put("description", "")
+                            put("active", true)
+                            put("created_at", 1_000L + index)
+                        }
+                    )
+                }
+                return SyncHttpResponse(200, rows.toString())
+            }
+        }
+
+        val coordinator = CloudSyncCoordinator(
+            context = context,
+            cryptoBox = crypto,
+            transport = transport,
+            dataStore = newDs("sync_page_boundary")
+        )
+        assertTrue(
+            coordinator.saveSyncConfig(
+                supabaseUrl = "https://osqzskfotjwxcqhvegkf.supabase.co",
+                supabaseAnonKey = "anon_pub_key",
+                userAccessToken = "jwt_valid_token",
+                enabled = true
+            ).getOrThrow().isConfigured
+        )
+
+        val exactLimit = coordinator.pullRemoteChanges(db, session.ownerId)
+        assertEquals(SyncBackendStatus.SYNCED, exactLimit.backendStatus)
+        assertEquals(0, exactLimit.failedTablesCount)
+        assertEquals(10_000, repo.businessesFlow.first().size)
+        assertEquals(listOf(10_000), probeOffsets)
+
+        remoteBusinessCount = 10_001
+        val overflow = coordinator.pullRemoteChanges(db, session.ownerId)
+        assertEquals(SyncBackendStatus.ERROR_RETRYABLE, overflow.backendStatus)
+        assertEquals(1, overflow.failedTablesCount)
+        assertEquals(10_000, repo.businessesFlow.first().size)
+        assertFalse(repo.businessesFlow.first().any { it.id == "biz_overflow_10000" })
+        assertEquals(listOf(10_000, 10_000), probeOffsets)
+    }
+
+    @Test
     fun `SyncScheduler schedules connected periodic sync and cancels on sign-out`() {
         val config = Configuration.Builder()
             .setMinimumLoggingLevel(Log.DEBUG)

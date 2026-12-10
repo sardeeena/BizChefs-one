@@ -605,6 +605,39 @@ class CloudSyncCoordinator(
                     offset += pageArr.length()
                     page++
                 }
+                // At the page ceiling, probe one row beyond the accepted window.
+                // This distinguishes an exact 10,000-row table from a truncated larger table.
+                if (!tableFailed && page >= MAX_PULL_PAGES &&
+                    combinedRows.length() >= PULL_PAGE_SIZE * MAX_PULL_PAGES
+                ) {
+                    var probe = transport.fetchTableRowsPage(
+                        supabaseUrl = creds.supabaseUrl,
+                        anonKey = creds.anonKey,
+                        accessToken = creds.accessToken,
+                        table = table,
+                        limit = 1,
+                        offset = combinedRows.length()
+                    )
+                    if (probe.statusCode == 401 && creds.viaAuthSession && supabaseAuthClient != null) {
+                        val refreshed = supabaseAuthClient.refreshSession()
+                        if (refreshed.isSuccess) {
+                            creds = creds.copy(accessToken = refreshed.getOrThrow().accessToken)
+                            probe = transport.fetchTableRowsPage(
+                                supabaseUrl = creds.supabaseUrl,
+                                anonKey = creds.anonKey,
+                                accessToken = creds.accessToken,
+                                table = table,
+                                limit = 1,
+                                offset = combinedRows.length()
+                            )
+                        }
+                    }
+                    if (probe.statusCode !in 200..299 || !probe.body.trim().startsWith("[")) {
+                        tableFailed = true
+                    } else {
+                        tableFailed = JSONArray(probe.body).length() > 0
+                    }
+                }
                 if (tableFailed) {
                     failedTables++
                 } else {

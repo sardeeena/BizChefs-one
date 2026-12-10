@@ -31,7 +31,7 @@ BizChefs One is an offline-first, single-owner personal and multi-business AI op
 | Supabase Auth, Bidirectional Sync & Worker | `SupabaseAuthClient.kt`, `CloudSyncCoordinator.kt`, `SyncWorker.kt` |
 | Portable Backup & Cloud `.bco` Storage | `EncryptedBackupManager.kt`, `CloudBackupStorageClient.kt`, `BackupScreen.kt` |
 | Gemini Edge AI & Telegram Clients | `EdgeAiBackend.kt`, `TelegramBotClient.kt`, `ChannelSecretStore.kt`, `UnifiedInboxStore.kt` |
-| Supabase SQL Migrations | `/supabase/migrations/001`–`004` (`001_bizchefs_one_schema.sql` .. `004_quota_rpc_invoker_hardening.sql`) |
+| Supabase SQL Migrations | `/supabase/migrations/001`–`009` (`001_bizchefs_one_schema.sql` .. `009_restrict_backup_objects_to_bco.sql`) |
 | Supabase Edge Functions | `/supabase/functions/gemini-assistant/`, `/supabase/functions/telegram-webhook/`, `/supabase/functions/telegram-dispatch/` |
 | CI & Permanent Signed Release Workflows | `/.github/workflows/android-ci.yml`, `/.github/workflows/release-apk.yml` |
 | Mobile Deployment, Security & Walkthrough | `/docs/DEPLOYMENT_AND_SIGNING.md`, `/docs/SECURITY_ARCHITECTURE.md`, `/walkthrough.md` |
