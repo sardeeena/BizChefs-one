@@ -47,14 +47,30 @@ On your Android phone (GitHub web/mobile -> **Repository -> Settings -> Secrets 
 
 ---
 
-## 3. GitHub Mobile Pull Request & Merge Workflow
+## 3. First Owner-Signed Installation — Protect Existing Local Data
+
+The permanent upload key is different from Android's development/debug signing key. Android will reject an APK update when the installed app has a different signing certificate.
+
+Before replacing any existing development/debug installation:
+
+1. Open BizChefs One and export a fresh encrypted `.bco` backup.
+2. Verify that the backup file exists and keep its passphrase separately in a password manager.
+3. Copy the backup to a safe location outside the app's private storage.
+4. Only after verifying the backup, uninstall the old development/debug build if Android refuses the signed APK as an update.
+5. Install the permanent owner-signed APK and restore the `.bco` backup.
+
+**Never uninstall the existing app before verifying the backup.** Uninstalling can erase the local Room database and app-private files.
+
+---
+
+## 4. GitHub Mobile Pull Request & Merge Workflow
 
 - Feature branches -> Pull Request -> `android-ci.yml` verifies Room v4 schema contract, unit tests, and Android Lint.
 - Use GitHub Mobile or web browser to review diffs, verify green CI checks, squash & merge, and run `release-apk.yml` to attach the signed APK to a non-public Draft Release; only repository users with write access can view and download it.
 
 ---
 
-## 4. Free-Tier Cloud Auth, AI, Sync, Backups & Telegram (Optional Supabase Free)
+## 5. Free-Tier Cloud Auth, AI, Sync, Backups & Telegram (Optional Supabase Free)
 
 BizChefs One operates **100% locally at $0** out of the box. To optionally activate live cloud features across devices:
 
