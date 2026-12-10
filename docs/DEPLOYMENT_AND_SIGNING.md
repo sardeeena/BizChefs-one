@@ -16,11 +16,11 @@ chmod +x scripts/generate_release_keystore.sh
 ```
 
 This creates:
-1. `my-upload-key.jks` — 4096-bit RSA upload keystore (`alias=upload`, `validity=10000` days)
-2. `my-upload-key.jks.enc` — AES-256-CBC PBKDF2 offline encrypted recovery backup
-3. `release-keystore.b64.txt` — Base64 string for GitHub Actions secret
+1. `keystore-out/my-upload-key.jks` — 4096-bit RSA upload keystore (`alias=upload`, `validity=10000` days)
+2. `keystore-out/my-upload-key.jks.enc` — AES-256-CBC PBKDF2 offline encrypted recovery backup
+3. `keystore-out/RELEASE_KEYSTORE_BASE64.txt` — Base64 string for GitHub Actions secret
 
-Store `my-upload-key.jks.enc` in two independent locations (e.g., encrypted USB/Drive + Password Manager), and save the keystore password + backup passphrase in your Password Manager. Delete plaintext `.jks` and `.b64.txt` from temporary shell storage after uploading secrets.
+Store `keystore-out/my-upload-key.jks.enc` in two independent locations (e.g., encrypted USB/Drive + Password Manager), and save the keystore password + backup passphrase in your Password Manager. Delete `keystore-out/my-upload-key.jks` and `keystore-out/RELEASE_KEYSTORE_BASE64.txt` from temporary shell storage after uploading secrets.
 
 ---
 
@@ -30,7 +30,7 @@ On your Android phone (GitHub web/mobile -> **Repository -> Settings -> Secrets 
 
 | Secret Name | Value |
 |---|---|
-| `RELEASE_KEYSTORE_BASE64` | Contents of `release-keystore.b64.txt` |
+| `RELEASE_KEYSTORE_BASE64` | Contents of `keystore-out/RELEASE_KEYSTORE_BASE64.txt` |
 | `RELEASE_KEYSTORE_PASSWORD` | Keystore password chosen during script |
 | `RELEASE_KEY_PASSWORD` | Key password chosen during script |
 
