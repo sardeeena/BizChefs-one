@@ -113,7 +113,7 @@
     <string name="assistant_scope_personal">Personal AI Operator (Owner Scope)</string>
     <string name="assistant_scope_business">Business AI Employee</string>
     <string name="assistant_business_fallback">Business</string>
-    <string name="assistant_firebase_notice">Local Operator Mode: Link your free-tier Supabase Edge AI endpoint in Settings to enable live Gemini 2.5 Flash tool calling.</string>
+    <string name="assistant_firebase_notice">Local Operator Mode: Link your free-tier Supabase Edge AI endpoint in Settings to enable live Gemini 3.5 Flash-Lite tool calling.</string>
     <string name="assistant_thinking">Evaluating intent &amp; permissions…</string>
     <string name="assistant_input_hint">Command your operator or ask a question…</string>
     <string name="assistant_send">Send</string>
@@ -261,7 +261,7 @@
     <string name="support_subtitle">Local-first security integrity and capability diagnostics</string>
     <string name="support_diagnostics">System Diagnostics</string>
     <string name="support_vault_kdf_label">Owner Vault KDF</string>
-    <string name="support_architecture_body">• Persistence: Encrypted Room SQLite v4 workspace with non-destructive migrations + AndroidKeyStore AES-GCM sealed owner vault\n• Cloud &amp; AI Layer: Offline-first local operator engine; optional free-tier Supabase Auth, RLS sync &amp; Gemini 2.5 Flash Edge Functions\n• Data Isolation: Strict owner &amp; per-business boundaries with append-only financial &amp; audit trail\n• Voice &amp; Handoff: Android SpeechRecognizer, TextToSpeech (EN / AR), Telegram Bot / Edge dispatch, and native app intents</string>
+    <string name="support_architecture_body">• Persistence: Encrypted Room SQLite v4 workspace with non-destructive migrations + AndroidKeyStore AES-GCM sealed owner vault\n• Cloud &amp; AI Layer: Offline-first local operator engine; optional free-tier Supabase Auth, RLS sync &amp; Gemini 3.5 Flash-Lite Edge Functions\n• Data Isolation: Strict owner &amp; per-business boundaries with append-only financial &amp; audit trail\n• Voice &amp; Handoff: Android SpeechRecognizer, TextToSpeech (EN / AR), Telegram Bot / Edge dispatch, and native app intents</string>
     <string name="common_save">Save</string>
     <string name="common_cancel">Cancel</string>
     <string name="common_back">Back</string>
