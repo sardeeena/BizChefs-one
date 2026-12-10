@@ -102,7 +102,6 @@ jobs:
           cp "$AAB" "$RUNNER_TEMP/release-dist/BizChefsOne-${RELEASE_TAG}.aab"
           cp "$MAPPING" "$RUNNER_TEMP/release-dist/mapping-${RELEASE_TAG}.txt"
 
-          (cd "$RUNNER_TEMP/release-dist" && sha256sum * > SHA256SUMS.txt)
           CERT_SHA256="$(grep -m1 'certificate SHA-256 digest:' "$RUNNER_TEMP/cert-info.txt" | awk '{print $NF}')"
           cat > "$RUNNER_TEMP/release-dist/release-metadata.json" <<EOF
           {
@@ -114,6 +113,12 @@ jobs:
             "builtAtUtc": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           }
           EOF
+
+          (cd "$RUNNER_TEMP/release-dist" && sha256sum \
+            "BizChefsOne-${RELEASE_TAG}.apk" \
+            "BizChefsOne-${RELEASE_TAG}.aab" \
+            "mapping-${RELEASE_TAG}.txt" \
+            "release-metadata.json" > SHA256SUMS.txt)
 
       - name: Clean temporary keystore file
         if: always()
@@ -130,5 +135,7 @@ jobs:
           generate_release_notes: true
           files: |
             ${{ runner.temp }}/release-dist/BizChefsOne-${{ github.event.inputs.release_tag }}.apk
+            ${{ runner.temp }}/release-dist/BizChefsOne-${{ github.event.inputs.release_tag }}.aab
+            ${{ runner.temp }}/release-dist/mapping-${{ github.event.inputs.release_tag }}.txt
             ${{ runner.temp }}/release-dist/SHA256SUMS.txt
             ${{ runner.temp }}/release-dist/release-metadata.json
