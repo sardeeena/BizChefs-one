@@ -9,7 +9,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 
 const DAILY_FREE_CAP = 50;
 // Strictly pinned to eligible free-tier model; never fallback or escalate to paid tiers.
-const MODEL_ID = "gemini-2.5-flash";
+const MODEL_ID = "gemini-3.5-flash-lite";
 
 interface EdgeRequestBody {
   prompt: string;
