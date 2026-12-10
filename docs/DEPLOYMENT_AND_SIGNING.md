@@ -43,7 +43,7 @@ On your Android phone (GitHub web/mobile -> **Repository -> Settings -> Secrets 
    - Runs `./gradlew` equivalent (`gradle :app:testDebugUnitTest :app:lintDebug`).
    - Builds R8-minified APK + AAB (`:app:assembleRelease :app:bundleRelease`).
    - Verifies signing cert (`apksigner verify`), 16 KB alignment (`zipalign -c -P 16 -v 4`), SHA-256 checksums (`SHA256SUMS.txt`), and cert fingerprint (`release-metadata.json`).
-   - Does **not** upload the production-signed APK as a general Actions artifact. It attaches the APK/checksums to a **Draft Release** (`draft: true`, not publicly published; visible only to repository users with write access).
+   - Does **not** upload production-signed files as general Actions artifacts. It attaches the APK, AAB, ProGuard mapping, checksums, and release metadata to a **Draft Release** (`draft: true`, not publicly published; visible only to repository users with write access). The checksum manifest covers every attached file except itself.
 
 ---
 
