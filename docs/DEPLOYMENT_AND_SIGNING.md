@@ -59,7 +59,7 @@ On your Android phone (GitHub web/mobile -> **Repository -> Settings -> Secrets 
 BizChefs One operates **100% locally at $0** out of the box. To optionally activate live cloud features across devices:
 
 1. Create a **new, dedicated** free Supabase project (never reuse production databases from Awesome Adventure Tours or KemetSpirit).
-2. Run migrations `/supabase/migrations/001_bizchefs_one_schema.sql`, `002_hardening_sync_and_telegram.sql`, `003_security_performance_hardening.sql`, and `004_quota_rpc_invoker_hardening.sql` in the SQL Editor (enables initPlan owner-isolated RLS, cross-table ownership & immutable `owner_id` triggers, invoker-rights atomic daily quota RPC `consume_ai_daily_quota` with monotonic trigger, Telegram dedup/allowlist tables, and `.bco`-only `encrypted-backups` Storage bucket).
+2. Apply the versioned migrations in order: `001_bizchefs_one_schema.sql` through `007_enforce_server_ai_daily_cap.sql`. The live BizChefs One project has migrations 001–007 recorded. Migrations 005–007 reconcile owner/business integrity triggers, explicitly scope legacy RLS policies to `authenticated`, and cap the invoker-rights daily quota at 50 requests. Never edit or re-run an already-applied migration; use a new forward-only migration for later changes.
 3. Configure server-only secrets & deploy the 3 Edge Functions (`verify_jwt = true` for `gemini-assistant` and `telegram-dispatch`; `verify_jwt = false` for `telegram-webhook`, which verifies `X-Telegram-Bot-Api-Secret-Token` in constant time):
    ```bash
    supabase secrets set \
