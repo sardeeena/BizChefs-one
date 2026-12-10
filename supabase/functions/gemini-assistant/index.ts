@@ -194,12 +194,16 @@ serve(async (req: Request) => {
     };
   }
 
+  // Keep the API key in the header, never in the URL where it may be logged.
   const geminiEndpoint =
-    `https://generativelanguage.googleapis.com/v1beta/models/${MODEL_ID}:generateContent?key=${encodeURIComponent(geminiApiKey)}`;
+    `https://generativelanguage.googleapis.com/v1beta/models/${MODEL_ID}:generateContent`;
 
   const geminiResp = await fetch(geminiEndpoint, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": geminiApiKey,
+    },
     body: JSON.stringify(geminiRequest),
   });
 
