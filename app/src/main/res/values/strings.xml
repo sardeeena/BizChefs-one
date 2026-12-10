@@ -295,7 +295,8 @@
 
     <!-- Edge AI & Cloud Sync -->
     <string name="edge_ai_title">Cloud AI Backend (Free Tier)</string>
-    <string name="edge_ai_desc">Optional HTTPS Supabase Edge Function routing to Gemini 2.5 Flash. No API key is stored in the APK.</string>
+    <string name="edge_ai_desc">Optional HTTPS Supabase Edge Function routing to Gemini 3.5 Flash-Lite. No API key is stored in the APK.</string>
+    <string name="edge_ai_privacy_warning">Privacy notice: Gemini API Free Tier prompts and responses may be used by Google to improve its products. Do not send confidential business data, personal or customer records, financial details, passwords, or secrets. Use Cloud AI only with information you are comfortable sharing with Google.</string>
     <string name="edge_ai_url_hint">Supabase Edge Function URL (https://…/functions/v1/gemini-assistant)</string>
     <string name="edge_ai_jwt_hint">Supabase Session Bearer JWT (Optional)</string>
     <string name="edge_ai_cap_hint">Daily Free Request Cap (1–500)</string>
