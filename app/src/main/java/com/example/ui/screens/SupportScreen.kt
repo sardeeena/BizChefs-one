@@ -95,11 +95,16 @@ fun SupportScreen(
                     bg = if (micGranted) palette.emeraldContainer else palette.amberContainer
                 )
                 Spacer(Modifier.height(6.dp))
+                val isCloudConnected = state.supabaseSession.isAuthenticated ||
+                    state.syncConfig.isConfigured ||
+                    state.edgeAiConfig.isConfigured
                 DiagnosticRow(
                     label = stringResource(R.string.settings_cloud_label),
-                    status = stringResource(R.string.settings_cloud_local),
-                    color = palette.cobalt,
-                    bg = palette.cobaltContainer
+                    status = stringResource(
+                        if (isCloudConnected) R.string.settings_cloud_connected else R.string.settings_cloud_local
+                    ),
+                    color = if (isCloudConnected) palette.emerald else palette.cobalt,
+                    bg = if (isCloudConnected) palette.emeraldContainer else palette.cobaltContainer
                 )
             }
         }

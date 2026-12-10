@@ -59,18 +59,18 @@ On your Android phone (GitHub web/mobile -> **Repository -> Settings -> Secrets 
 BizChefs One operates **100% locally at $0** out of the box. To optionally activate live cloud features across devices:
 
 1. Create a **new, dedicated** free Supabase project (never reuse production databases from Awesome Adventure Tours or KemetSpirit).
-2. Run both `/supabase/migrations/001_bizchefs_one_schema.sql` and `/supabase/migrations/002_hardening_sync_and_telegram.sql` in the SQL Editor (enables owner-isolated RLS, cross-table ownership & immutable `owner_id` triggers, atomic daily AI quota RPC `consume_ai_daily_quota`, Telegram dedup/allowlist tables, and `.bco`-only `encrypted-backups` Storage bucket).
-3. Configure server-only secrets & deploy the 3 Edge Functions:
+2. Run migrations `/supabase/migrations/001_bizchefs_one_schema.sql`, `002_hardening_sync_and_telegram.sql`, `003_security_performance_hardening.sql`, and `004_quota_rpc_invoker_hardening.sql` in the SQL Editor (enables initPlan owner-isolated RLS, cross-table ownership & immutable `owner_id` triggers, invoker-rights atomic daily quota RPC `consume_ai_daily_quota` with monotonic trigger, Telegram dedup/allowlist tables, and `.bco`-only `encrypted-backups` Storage bucket).
+3. Configure server-only secrets & deploy the 3 Edge Functions (`verify_jwt = true` for `gemini-assistant` and `telegram-dispatch`; `verify_jwt = false` for `telegram-webhook`, which verifies `X-Telegram-Bot-Api-Secret-Token` in constant time):
    ```bash
    supabase secrets set \
      GEMINI_API_KEY=<YOUR_AI_STUDIO_KEY> \
      TELEGRAM_BOT_TOKEN=<OPTIONAL_BOTFATHER_TOKEN> \
      TELEGRAM_WEBHOOK_SECRET=<RANDOM_32_CHAR_SECRET> \
-     TELEGRAM_DEFAULT_OWNER_ID=<YOUR_SUPABASE_USER_UUID>
+     TELEGRAM_OWNER_UID=<YOUR_SUPABASE_USER_UUID>
 
    supabase functions deploy gemini-assistant
-   supabase functions deploy telegram-webhook
    supabase functions deploy telegram-dispatch
+   supabase functions deploy telegram-webhook --no-verify-jwt
    ```
 4. Register Telegram Webhook (so inbound messages reach `telegram-webhook` with constant-time secret verification):
    ```bash

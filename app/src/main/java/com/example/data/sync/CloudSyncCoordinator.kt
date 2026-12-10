@@ -167,6 +167,19 @@ interface SyncHttpTransport {
         table: String,
         limit: Int = 500
     ): SyncHttpResponse = SyncHttpResponse(200, "[]")
+
+    suspend fun fetchTableRowsPage(
+        supabaseUrl: String,
+        anonKey: String,
+        accessToken: String,
+        table: String,
+        limit: Int = 500,
+        offset: Int = 0
+    ): SyncHttpResponse = if (offset == 0) {
+        fetchTableRows(supabaseUrl, anonKey, accessToken, table, limit)
+    } else {
+        SyncHttpResponse(200, "[]")
+    }
 }
 
 class HttpUrlConnectionSyncTransport(
@@ -184,7 +197,12 @@ class HttpUrlConnectionSyncTransport(
             throw SecurityException("Refusing non-HTTPS Supabase endpoint.")
         }
         val cleanBase = supabaseUrl.trimEnd('/')
-        val endpoint = "$cleanBase/rest/v1/$table"
+        val onConflictSuffix = when (table) {
+            "channel_configs" -> "?on_conflict=owner_id,channel_name"
+            "authorized_telegram_chats" -> "?on_conflict=owner_id,chat_id"
+            else -> ""
+        }
+        val endpoint = "$cleanBase/rest/v1/$table$onConflictSuffix"
         val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 10_000
@@ -216,13 +234,31 @@ class HttpUrlConnectionSyncTransport(
         accessToken: String,
         table: String,
         limit: Int
+    ): SyncHttpResponse = fetchTableRowsPage(
+        supabaseUrl = supabaseUrl,
+        anonKey = anonKey,
+        accessToken = accessToken,
+        table = table,
+        limit = limit,
+        offset = 0
+    )
+
+    override suspend fun fetchTableRowsPage(
+        supabaseUrl: String,
+        anonKey: String,
+        accessToken: String,
+        table: String,
+        limit: Int,
+        offset: Int
     ): SyncHttpResponse = withContext(Dispatchers.IO) {
         if (!allowInsecureForTests && !supabaseUrl.startsWith("https://", ignoreCase = true)) {
             throw SecurityException("Refusing non-HTTPS Supabase endpoint.")
         }
         val cleanBase = supabaseUrl.trimEnd('/')
         val safeLimit = limit.coerceIn(1, 1000)
-        val endpoint = "$cleanBase/rest/v1/$table?select=*&limit=$safeLimit"
+        val safeOffset = offset.coerceAtLeast(0)
+        val orderSpec = CloudSyncCoordinator.TABLE_ORDER_CLAUSE[table] ?: "id.asc"
+        val endpoint = "$cleanBase/rest/v1/$table?select=*&order=$orderSpec&limit=$safeLimit&offset=$safeOffset"
         val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 10_000
@@ -530,28 +566,49 @@ class CloudSyncCoordinator(
 
         for (table in PULL_TABLE_ORDER) {
             try {
-                var resp = transport.fetchTableRows(
-                    supabaseUrl = creds.supabaseUrl,
-                    anonKey = creds.anonKey,
-                    accessToken = creds.accessToken,
-                    table = table
-                )
-                if (resp.statusCode == 401 && creds.viaAuthSession && supabaseAuthClient != null) {
-                    val refreshed = supabaseAuthClient.refreshSession()
-                    if (refreshed.isSuccess) {
-                        creds = creds.copy(accessToken = refreshed.getOrThrow().accessToken)
-                        resp = transport.fetchTableRows(
-                            supabaseUrl = creds.supabaseUrl,
-                            anonKey = creds.anonKey,
-                            accessToken = creds.accessToken,
-                            table = table
-                        )
+                val combinedRows = JSONArray()
+                var offset = 0
+                var page = 0
+                var tableFailed = false
+                while (page < MAX_PULL_PAGES) {
+                    var resp = transport.fetchTableRowsPage(
+                        supabaseUrl = creds.supabaseUrl,
+                        anonKey = creds.anonKey,
+                        accessToken = creds.accessToken,
+                        table = table,
+                        limit = PULL_PAGE_SIZE,
+                        offset = offset
+                    )
+                    if (resp.statusCode == 401 && creds.viaAuthSession && supabaseAuthClient != null) {
+                        val refreshed = supabaseAuthClient.refreshSession()
+                        if (refreshed.isSuccess) {
+                            creds = creds.copy(accessToken = refreshed.getOrThrow().accessToken)
+                            resp = transport.fetchTableRowsPage(
+                                supabaseUrl = creds.supabaseUrl,
+                                anonKey = creds.anonKey,
+                                accessToken = creds.accessToken,
+                                table = table,
+                                limit = PULL_PAGE_SIZE,
+                                offset = offset
+                            )
+                        }
                     }
+                    if (resp.statusCode !in 200..299 || !resp.body.trim().startsWith("[")) {
+                        tableFailed = true
+                        break
+                    }
+                    val pageArr = JSONArray(resp.body)
+                    for (idx in 0 until pageArr.length()) {
+                        combinedRows.put(pageArr.get(idx))
+                    }
+                    if (pageArr.length() < PULL_PAGE_SIZE) break
+                    offset += pageArr.length()
+                    page++
                 }
-                if (resp.statusCode in 200..299 && resp.body.trim().startsWith("[")) {
-                    remoteTables[table] = JSONArray(resp.body)
-                } else if (resp.statusCode !in 200..299) {
+                if (tableFailed) {
                     failedTables++
+                } else {
+                    remoteTables[table] = combinedRows
                 }
             } catch (_: Exception) {
                 failedTables++
@@ -731,13 +788,74 @@ class CloudSyncCoordinator(
                 }
             }
 
-            // 5. financial_records (STRICTLY INSERT OR IGNORE — never overwrite)
+            // 5. approval_requests
+            remoteTables["approval_requests"]?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val id = o.optString("id").ifBlank { continue }
+                    val bizId = o.optNullableText("business_id")
+                    val agentId = o.optString("agent_id").ifBlank { continue }
+                    if (bizId != null && !rowOwnedInBusinesses(sdb, bizId, localOwnerId)) continue
+                    if (!agentScopedForOwnerAndBusiness(sdb, agentId, localOwnerId, bizId)) continue
+                    if ("approval_requests:$id" in pendingKeys) {
+                        protectedLocal++
+                        continue
+                    }
+                    val actionId = o.optString("action_id").ifBlank { continue }
+                    if (!rowExists(sdb, "approval_requests", id)) {
+                        if (actionIdExists(sdb, actionId)) continue
+                        sdb.execSQL(
+                            """
+                            INSERT INTO `approval_requests` (
+                                `id`, `businessId`, `agentId`, `agentName`, `actionId`, `actionType`,
+                                `summary`, `payloadJson`, `payloadHash`, `status`, `expiresAt`,
+                                `createdAt`, `resolvedAt`, `resolvedBy`, `executionOutcome`
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            """.trimIndent(),
+                            arrayOf<Any?>(
+                                id,
+                                bizId,
+                                agentId,
+                                o.optString("agent_name", "AI Operator"),
+                                actionId,
+                                o.optString("action_type", "CREATE_TASK"),
+                                o.optString("summary", ""),
+                                o.optString("payload_json", "{}"),
+                                o.optString("payload_hash", ""),
+                                o.optString("status", "PENDING"),
+                                o.optLong("expires_at", now + 86_400_000L),
+                                o.optLong("created_at", now),
+                                o.optNullableLong("resolved_at"),
+                                o.optNullableText("resolved_by"),
+                                o.optNullableText("execution_outcome")
+                            )
+                        )
+                        inserted++
+                    } else {
+                        val remoteStatus = o.optString("status", "PENDING")
+                        if (remoteStatus != "PENDING") {
+                            val changes = updatePendingApprovalResolution(
+                                sdb = sdb,
+                                id = id,
+                                status = remoteStatus,
+                                resolvedAt = o.optNullableLong("resolved_at") ?: now,
+                                resolvedBy = o.optNullableText("resolved_by") ?: localOwnerId,
+                                executionOutcome = o.optNullableText("execution_outcome") ?: remoteStatus
+                            )
+                            updated += changes
+                        }
+                    }
+                }
+            }
+
+            // 6. financial_records (STRICTLY INSERT OR IGNORE — never overwrite)
             remoteTables["financial_records"]?.let { arr ->
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
                     val id = o.optString("id").ifBlank { continue }
                     val bizId = o.optString("business_id").ifBlank { continue }
-                    if (!rowOwnedInBusinesses(sdb, bizId, localOwnerId)) continue
+                    val currency = o.optString("currency", "USD")
+                    if (!rowOwnedInBusinessesWithCurrency(sdb, bizId, localOwnerId, currency)) continue
                     if (!rowExists(sdb, "financial_records", id)) {
                         sdb.execSQL(
                             "INSERT OR IGNORE INTO `financial_records` (`id`, `businessId`, `entryType`, `title`, `amountCents`, `currency`, `verifiedSource`, `recordedAt`) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -747,7 +865,7 @@ class CloudSyncCoordinator(
                                 o.optString("entry_type", "REVENUE"),
                                 o.optString("title", "Ledger Entry"),
                                 o.optLong("amount_cents", 100L),
-                                o.optString("currency", "USD"),
+                                currency,
                                 o.optString("verified_source", "Cloud Sync"),
                                 o.optLong("recorded_at", now)
                             )
@@ -757,7 +875,196 @@ class CloudSyncCoordinator(
                 }
             }
 
-            // 6. audit_events (STRICTLY INSERT OR IGNORE)
+            // 7. automation_rules
+            remoteTables["automation_rules"]?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val id = o.optString("id").ifBlank { continue }
+                    val bizId = o.optNullableText("business_id")
+                    if (bizId != null && !rowOwnedInBusinesses(sdb, bizId, localOwnerId)) continue
+                    if ("automation_rules:$id" in pendingKeys) {
+                        protectedLocal++
+                        continue
+                    }
+                    val triggerVal = o.optString("trigger").ifBlank { o.optString("trigger_type", "MANUAL_DISPATCH") }
+                    val actionVal = o.optString("action").ifBlank { o.optString("action_type", "GENERATE_BRIEFING") }
+                    if (!rowExists(sdb, "automation_rules", id)) {
+                        sdb.execSQL(
+                            """
+                            INSERT INTO `automation_rules` (
+                                `id`, `businessId`, `name`, `trigger`, `conditionText`, `action`,
+                                `requireApproval`, `enabled`, `maxRetries`, `lastRunAt`, `createdAt`, `ownerId`
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            """.trimIndent(),
+                            arrayOf<Any?>(
+                                id,
+                                bizId,
+                                o.optString("name", "Automation"),
+                                triggerVal,
+                                o.optString("condition_text", ""),
+                                actionVal,
+                                if (o.optBoolean("require_approval", true)) 1 else 0,
+                                if (o.optBoolean("enabled", true)) 1 else 0,
+                                o.optInt("max_retries", 2).coerceIn(0, 5),
+                                o.optNullableLong("last_run_at"),
+                                o.optLong("created_at", now),
+                                localOwnerId
+                            )
+                        )
+                        inserted++
+                    } else {
+                        sdb.execSQL(
+                            "UPDATE `automation_rules` SET `name` = ?, `conditionText` = ?, `requireApproval` = ?, `enabled` = ?, `maxRetries` = ?, `lastRunAt` = ? WHERE `id` = ? AND `ownerId` = ?",
+                            arrayOf<Any?>(
+                                o.optString("name", "Automation"),
+                                o.optString("condition_text", ""),
+                                if (o.optBoolean("require_approval", true)) 1 else 0,
+                                if (o.optBoolean("enabled", true)) 1 else 0,
+                                o.optInt("max_retries", 2).coerceIn(0, 5),
+                                o.optNullableLong("last_run_at"),
+                                id,
+                                localOwnerId
+                            )
+                        )
+                        updated++
+                    }
+                }
+            }
+
+            // 8. automation_logs (STRICTLY INSERT OR IGNORE — never overwrite)
+            remoteTables["automation_logs"]?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val id = o.optString("id").ifBlank { continue }
+                    val ruleId = o.optString("rule_id").ifBlank { continue }
+                    val bizId = o.optNullableText("business_id")
+                    if (bizId != null && !rowOwnedInBusinesses(sdb, bizId, localOwnerId)) continue
+                    if (!automationRuleMatchesOwnerAndBusiness(sdb, ruleId, localOwnerId, bizId)) continue
+                    val idempotencyKey = o.optString("idempotency_key").trim().ifBlank { continue }
+                    if (!rowExists(sdb, "automation_logs", id) &&
+                        !automationIdempotencyExists(sdb, idempotencyKey, localOwnerId)
+                    ) {
+                        val outcomeVal = o.optString("outcome").ifBlank { o.optString("status", "EXECUTED") }
+                        val succeededVal = if (o.has("succeeded")) {
+                            if (o.optBoolean("succeeded", false)) 1 else 0
+                        } else if (outcomeVal == "EXECUTED" || outcomeVal == "QUEUED") {
+                            1
+                        } else {
+                            0
+                        }
+                        sdb.execSQL(
+                            """
+                            INSERT OR IGNORE INTO `automation_logs` (
+                                `id`, `ruleId`, `ruleName`, `businessId`, `idempotencyKey`,
+                                `outcome`, `attemptCount`, `succeeded`, `message`, `timestamp`, `ownerId`
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            """.trimIndent(),
+                            arrayOf<Any?>(
+                                id,
+                                ruleId,
+                                o.optString("rule_name", "Automation"),
+                                bizId,
+                                idempotencyKey,
+                                outcomeVal,
+                                o.optInt("attempt_count", o.optInt("attempt_number", 1)).coerceAtLeast(0),
+                                succeededVal,
+                                o.optString("message", ""),
+                                o.optLong("timestamp", o.optLong("executed_at", now)),
+                                localOwnerId
+                            )
+                        )
+                        inserted++
+                    }
+                }
+            }
+
+            // 9. channel_configs (unique by (ownerId, channelName) locally)
+            remoteTables["channel_configs"]?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val channelName = o.optString("channel_name").ifBlank { o.optString("channel") }.ifBlank { continue }
+                    val remoteId = o.optString("id").ifBlank { "channel_${localOwnerId}_${channelName}" }
+                    if ("channel_configs:$remoteId" in pendingKeys ||
+                        "channel_configs:channel_${localOwnerId}_${channelName}" in pendingKeys ||
+                        "channel_configs:chan_${localOwnerId}_${channelName}" in pendingKeys
+                    ) {
+                        protectedLocal++
+                        continue
+                    }
+                    val account = o.optString("configured_account", "")
+                    val connected = if (o.has("connected")) {
+                        o.optBoolean("connected", false)
+                    } else {
+                        o.optString("status") == "CONNECTED"
+                    }
+                    val updatedAt = o.optLong("updated_at", now)
+                    val localUpdatedAt = channelConfigUpdatedAt(sdb, localOwnerId, channelName)
+                    if (localUpdatedAt == null) {
+                        sdb.execSQL(
+                            "INSERT OR IGNORE INTO `channel_configs` (`id`, `ownerId`, `channelName`, `configuredAccount`, `connected`, `updatedAt`) VALUES (?, ?, ?, ?, ?, ?)",
+                            arrayOf<Any?>(
+                                "channel_${localOwnerId}_${channelName}",
+                                localOwnerId,
+                                channelName,
+                                account,
+                                if (connected) 1 else 0,
+                                updatedAt
+                            )
+                        )
+                        inserted++
+                    } else if (updatedAt > localUpdatedAt) {
+                        sdb.execSQL(
+                            "UPDATE `channel_configs` SET `configuredAccount` = ?, `connected` = ?, `updatedAt` = ? WHERE `ownerId` = ? AND `channelName` = ?",
+                            arrayOf<Any?>(
+                                account,
+                                if (connected) 1 else 0,
+                                updatedAt,
+                                localOwnerId,
+                                channelName
+                            )
+                        )
+                        updated++
+                    }
+                }
+            }
+
+            // 10. notifications
+            remoteTables["notifications"]?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val id = o.optString("id").ifBlank { continue }
+                    val bizId = o.optNullableText("business_id")
+                    if (bizId != null && !rowOwnedInBusinesses(sdb, bizId, localOwnerId)) continue
+                    if ("notifications:$id" in pendingKeys) {
+                        protectedLocal++
+                        continue
+                    }
+                    if (!rowExists(sdb, "notifications", id)) {
+                        sdb.execSQL(
+                            "INSERT INTO `notifications` (`id`, `businessId`, `title`, `body`, `severity`, `isRead`, `createdAt`, `ownerId`) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                            arrayOf<Any?>(
+                                id,
+                                bizId,
+                                o.optString("title", "Notification"),
+                                o.optString("body").ifBlank { o.optString("message", "") },
+                                o.optString("severity", "INFO"),
+                                if (o.optBoolean("is_read", false)) 1 else 0,
+                                o.optLong("created_at", now),
+                                localOwnerId
+                            )
+                        )
+                        inserted++
+                    } else if (o.optBoolean("is_read", false)) {
+                        sdb.execSQL(
+                            "UPDATE `notifications` SET `isRead` = 1 WHERE `id` = ? AND `ownerId` = ? AND `isRead` = 0",
+                            arrayOf<Any?>(id, localOwnerId)
+                        )
+                        updated++
+                    }
+                }
+            }
+
+            // 11. audit_events (STRICTLY INSERT OR IGNORE)
             remoteTables["audit_events"]?.let { arr ->
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
@@ -768,7 +1075,7 @@ class CloudSyncCoordinator(
                         val rawActorRole = o.optString("actor_role", "OWNER")
                         val rawActorId = o.optString("actor_id", localOwnerId)
                         val actorId = if (rawActorRole == "OWNER") localOwnerId else rawActorId
-                        if (rawActorRole == "OPERATOR" && !rowExistsForOwner(sdb, "ai_agents", actorId, localOwnerId)) continue
+                        if (rawActorRole == "OPERATOR" && !agentScopedForOwnerAndBusiness(sdb, actorId, localOwnerId, bizId)) continue
                         sdb.execSQL(
                             "INSERT OR IGNORE INTO `audit_events` (`id`, `actorId`, `actorRole`, `businessId`, `action`, `outcome`, `details`, `timestamp`, `ownerId`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                             arrayOf<Any?>(
@@ -850,6 +1157,91 @@ class CloudSyncCoordinator(
         ownerId: String
     ): Boolean = rowExistsForOwner(sdb, "businesses", bizId, ownerId)
 
+    private fun rowOwnedInBusinessesWithCurrency(
+        sdb: androidx.sqlite.db.SupportSQLiteDatabase,
+        bizId: String,
+        ownerId: String,
+        currency: String
+    ): Boolean = sdb.query(
+        "SELECT 1 FROM `businesses` WHERE `id` = ? AND `ownerId` = ? AND `currency` = ? LIMIT 1",
+        arrayOf(bizId, ownerId, currency)
+    ).use { it.moveToFirst() }
+
+    private fun agentScopedForOwnerAndBusiness(
+        sdb: androidx.sqlite.db.SupportSQLiteDatabase,
+        agentId: String,
+        ownerId: String,
+        businessId: String?
+    ): Boolean = if (businessId == null) {
+        sdb.query(
+            "SELECT 1 FROM `ai_agents` WHERE `id` = ? AND `ownerId` = ? AND `businessId` IS NULL LIMIT 1",
+            arrayOf(agentId, ownerId)
+        ).use { it.moveToFirst() }
+    } else {
+        sdb.query(
+            "SELECT 1 FROM `ai_agents` WHERE `id` = ? AND `ownerId` = ? AND (`businessId` IS NULL OR `businessId` = ?) LIMIT 1",
+            arrayOf(agentId, ownerId, businessId)
+        ).use { it.moveToFirst() }
+    }
+
+    private fun actionIdExists(sdb: androidx.sqlite.db.SupportSQLiteDatabase, actionId: String): Boolean =
+        sdb.query("SELECT 1 FROM `approval_requests` WHERE `actionId` = ? LIMIT 1", arrayOf(actionId)).use { it.moveToFirst() }
+
+    private fun updatePendingApprovalResolution(
+        sdb: androidx.sqlite.db.SupportSQLiteDatabase,
+        id: String,
+        status: String,
+        resolvedAt: Long,
+        resolvedBy: String,
+        executionOutcome: String
+    ): Int {
+        sdb.compileStatement(
+            "UPDATE `approval_requests` SET `status` = ?, `resolvedAt` = ?, `resolvedBy` = ?, `executionOutcome` = ? WHERE `id` = ? AND `status` = 'PENDING'"
+        ).use { stmt ->
+            stmt.bindString(1, status)
+            stmt.bindLong(2, resolvedAt)
+            stmt.bindString(3, resolvedBy)
+            stmt.bindString(4, executionOutcome)
+            stmt.bindString(5, id)
+            return stmt.executeUpdateDelete()
+        }
+    }
+
+    private fun automationRuleMatchesOwnerAndBusiness(
+        sdb: androidx.sqlite.db.SupportSQLiteDatabase,
+        ruleId: String,
+        ownerId: String,
+        businessId: String?
+    ): Boolean = if (businessId == null) {
+        sdb.query(
+            "SELECT 1 FROM `automation_rules` WHERE `id` = ? AND `ownerId` = ? AND `businessId` IS NULL LIMIT 1",
+            arrayOf(ruleId, ownerId)
+        ).use { it.moveToFirst() }
+    } else {
+        sdb.query(
+            "SELECT 1 FROM `automation_rules` WHERE `id` = ? AND `ownerId` = ? AND `businessId` = ? LIMIT 1",
+            arrayOf(ruleId, ownerId, businessId)
+        ).use { it.moveToFirst() }
+    }
+
+    private fun automationIdempotencyExists(
+        sdb: androidx.sqlite.db.SupportSQLiteDatabase,
+        idempotencyKey: String,
+        ownerId: String
+    ): Boolean = sdb.query(
+        "SELECT 1 FROM `automation_logs` WHERE `idempotencyKey` = ? AND `ownerId` = ? LIMIT 1",
+        arrayOf(idempotencyKey, ownerId)
+    ).use { it.moveToFirst() }
+
+    private fun channelConfigUpdatedAt(
+        sdb: androidx.sqlite.db.SupportSQLiteDatabase,
+        ownerId: String,
+        channelName: String
+    ): Long? = sdb.query(
+        "SELECT `updatedAt` FROM `channel_configs` WHERE `ownerId` = ? AND `channelName` = ? LIMIT 1",
+        arrayOf(ownerId, channelName)
+    ).use { c -> if (c.moveToFirst()) c.getLong(0) else null }
+
     private fun JSONObject.optNullableText(key: String): String? =
         if (!has(key) || isNull(key)) null else optString(key).takeIf { it.isNotBlank() && it != "null" }
 
@@ -904,7 +1296,23 @@ class CloudSyncCoordinator(
     companion object {
         val APPEND_ONLY_TABLES = setOf("financial_records", "audit_events", "automation_logs")
         private const val MAX_OUTBOX_ITEMS = 250
+        private const val PULL_PAGE_SIZE = 500
+        private const val MAX_PULL_PAGES = 20
         private val UUID_REGEX = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+        val TABLE_ORDER_CLAUSE = mapOf(
+            "businesses" to "created_at.asc,id.asc",
+            "business_members" to "added_at.asc,id.asc",
+            "ai_agents" to "created_at.asc,id.asc",
+            "business_tasks" to "created_at.asc,id.asc",
+            "approval_requests" to "created_at.asc,id.asc",
+            "financial_records" to "recorded_at.asc,id.asc",
+            "automation_rules" to "created_at.asc,id.asc",
+            "automation_logs" to "timestamp.asc,id.asc",
+            "channel_configs" to "updated_at.asc,id.asc",
+            "notifications" to "created_at.asc,id.asc",
+            "audit_events" to "timestamp.asc,id.asc"
+        )
 
         val TOPOLOGICAL_RANK = mapOf(
             "owner_workspaces" to 0,
@@ -917,8 +1325,8 @@ class CloudSyncCoordinator(
             "automation_rules" to 7,
             "automation_logs" to 8,
             "channel_configs" to 9,
-            "notifications" to 10,
-            "assistant_messages" to 11,
+            "authorized_telegram_chats" to 10,
+            "notifications" to 11,
             "audit_events" to 12
         )
 
@@ -927,7 +1335,12 @@ class CloudSyncCoordinator(
             "business_members",
             "ai_agents",
             "business_tasks",
+            "approval_requests",
             "financial_records",
+            "automation_rules",
+            "automation_logs",
+            "channel_configs",
+            "notifications",
             "audit_events"
         )
     }

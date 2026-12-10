@@ -245,13 +245,15 @@ serve(async (req: Request) => {
         : "Prepared tool call proposal awaiting owner confirmation.")
       : (isArabic ? "تمت المعالجة بنجاح." : "Completed executive briefing."));
 
+  const sanitizedBusinessId = sanitizeNullableId(body.scopeBusinessId);
+
   // Best-effort immutable audit event in owner's audit log
   await supabase.from("audit_events").insert({
     id: `aud_${crypto.randomUUID().slice(0, 8)}`,
     owner_id: user.id,
     actor_id: sanitizeText(body.agentId ?? user.id, 64),
     actor_role: "OPERATOR",
-    business_id: body.scopeBusinessId ?? null,
+    business_id: sanitizedBusinessId,
     action: "EDGE_AI_GEMINI_CALL",
     outcome: proposedTool ? `TOOL_PROPOSED_${String(proposedTool.name).toUpperCase()}` : "SUCCESS",
     details: `Model ${MODEL_ID}, quota ${nextUsageCount}/${DAILY_FREE_CAP}`,

@@ -5,13 +5,16 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.ai.AiRepository
 import com.example.data.ai.AiRequestContext
 import com.example.data.ai.PlaceholderAiRepository
+import com.example.data.local.BizChefsDatabase
 import com.example.data.repository.BizChefsRepository
+import com.example.data.sync.CloudSyncCoordinator
 import com.example.data.voice.VoiceAndSpeechController
 import com.example.data.voice.VoiceUiState
 import com.example.domain.model.*
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 import java.util.UUID
 
 data class AssistantUiState(
@@ -31,7 +34,9 @@ data class AssistantUiState(
 class AssistantViewModel(
     private val repository: BizChefsRepository,
     private val aiRepository: AiRepository,
-    private val voiceController: VoiceAndSpeechController
+    private val voiceController: VoiceAndSpeechController,
+    private val cloudSyncCoordinator: CloudSyncCoordinator? = null,
+    private val database: BizChefsDatabase? = null
 ) : ViewModel() {
 
     private val _selectedAgentId = MutableStateFlow<String?>(null)
@@ -159,6 +164,35 @@ class AssistantViewModel(
                 )
                 repository.saveAssistantMessage(reply)
 
+                if (reply.kind == AssistantResponseKind.APPROVAL_REQUIRED && reply.approvalId != null && session.ownerId.isNotBlank()) {
+                    val approval = database?.approvalRequestDao()?.getByIdForOwner(reply.approvalId, session.ownerId)
+                    if (approval != null) {
+                        cloudSyncCoordinator?.enqueueLocalMutation(
+                            ownerId = session.ownerId,
+                            entityTable = "approval_requests",
+                            entityId = approval.id,
+                            payloadJson = JSONObject().apply {
+                                put("id", approval.id)
+                                put("business_id", approval.businessId ?: JSONObject.NULL)
+                                put("agent_id", approval.agentId)
+                                put("agent_name", approval.agentName)
+                                put("action_id", approval.actionId)
+                                put("action_type", approval.actionType)
+                                put("summary", approval.summary)
+                                put("payload_json", approval.payloadJson)
+                                put("payload_hash", approval.payloadHash)
+                                put("status", approval.status)
+                                put("expires_at", approval.expiresAt)
+                                put("created_at", approval.createdAt)
+                                put("resolved_at", approval.resolvedAt ?: JSONObject.NULL)
+                                put("resolved_by", approval.resolvedBy ?: JSONObject.NULL)
+                                put("execution_outcome", approval.executionOutcome ?: JSONObject.NULL)
+                                put("updated_at", approval.createdAt)
+                            }.toString()
+                        )
+                    }
+                }
+
                 if (session.ttsEnabled) {
                     voiceController.speak(reply.text, session.language)
                 }
@@ -182,6 +216,33 @@ class AssistantViewModel(
                 val activeBiz = session.selectedBusinessId?.let { id -> businesses.firstOrNull { it.id == id } }
                 val outcome = aiRepository.executePreparedTool(message, agent, activeBiz)
                 repository.saveAssistantMessage(outcome)
+                if (outcome.kind == AssistantResponseKind.ACTION_EXECUTED &&
+                    outcome.actionId != null &&
+                    session.ownerId.isNotBlank()
+                ) {
+                    val createdTask = database?.businessTaskDao()?.observeTasksForOwner(session.ownerId)
+                        ?.firstOrNull()
+                        ?.firstOrNull { it.notes.contains("actionId=${outcome.actionId}") }
+                    if (createdTask != null) {
+                        cloudSyncCoordinator?.enqueueLocalMutation(
+                            ownerId = session.ownerId,
+                            entityTable = "business_tasks",
+                            entityId = createdTask.id,
+                            payloadJson = JSONObject().apply {
+                                put("id", createdTask.id)
+                                put("business_id", createdTask.businessId ?: JSONObject.NULL)
+                                put("assigned_agent_id", createdTask.assignedAgentId ?: JSONObject.NULL)
+                                put("title", createdTask.title)
+                                put("notes", createdTask.notes)
+                                put("status", createdTask.status)
+                                put("priority", createdTask.priority)
+                                put("due_at", createdTask.dueAt)
+                                put("created_at", createdTask.createdAt)
+                                put("updated_at", createdTask.createdAt)
+                            }.toString()
+                        )
+                    }
+                }
             } finally {
                 _isThinking.value = false
             }

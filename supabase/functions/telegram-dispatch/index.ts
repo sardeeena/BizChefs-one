@@ -54,9 +54,9 @@ serve(async (req: Request) => {
 
   if (body.action === "verify_bot") {
     const resp = await fetch(`https://api.telegram.org/bot${botToken}/getMe`);
-    const tg = await resp.json();
-    if (!resp.ok || !tg.ok) {
-      return jsonResponse(502, { error: tg.description ?? "Telegram getMe failed." });
+    const tg = await parseTelegramJson(resp);
+    if (!resp.ok || !tg || !tg.ok) {
+      return jsonResponse(502, { error: tg?.description ?? "Telegram getMe failed." });
     }
     return jsonResponse(200, {
       ok: true,
@@ -106,9 +106,9 @@ serve(async (req: Request) => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ chat_id: chatId, text: text.slice(0, 4096) }),
     });
-    const tg = await resp.json();
-    if (!resp.ok || !tg.ok) {
-      return jsonResponse(502, { error: tg.description ?? "Telegram delivery failed." });
+    const tg = await parseTelegramJson(resp);
+    if (!resp.ok || !tg || !tg.ok) {
+      return jsonResponse(502, { error: tg?.description ?? "Telegram delivery failed." });
     }
 
     return jsonResponse(200, {
@@ -122,9 +122,20 @@ serve(async (req: Request) => {
   return jsonResponse(400, { error: "Unsupported action." });
 });
 
+async function parseTelegramJson(resp: Response): Promise<Record<string, any> | null> {
+  try {
+    return (await resp.json()) as Record<string, any>;
+  } catch {
+    return null;
+  }
+}
+
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { "Content-Type": "application/json; charset=utf-8" },
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+    },
   });
 }

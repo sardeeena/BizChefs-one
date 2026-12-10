@@ -185,7 +185,9 @@ fun BizChefsApp(
                                 AssistantViewModel(
                                     repository = container.repository,
                                     aiRepository = container.aiRepository,
-                                    voiceController = container.voiceController
+                                    voiceController = container.voiceController,
+                                    cloudSyncCoordinator = container.cloudSyncCoordinator,
+                                    database = container.database
                                 )
                             }
                         }

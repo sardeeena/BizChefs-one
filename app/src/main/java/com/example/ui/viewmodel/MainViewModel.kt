@@ -217,6 +217,7 @@ class MainViewModel(
         if (!session.isAuthenticated && !syncCfg.isConfigured) return
         try {
             SyncScheduler.enqueueOneTime(ctx, ownerId)
+            SyncScheduler.schedulePeriodic(ctx, ownerId)
         } catch (_: Exception) {
             // WorkManager may not be initialized in isolated Robolectric/unit test harnesses
         }
@@ -376,6 +377,7 @@ class MainViewModel(
                         put("description", biz.description)
                         put("active", biz.active)
                         put("created_at", biz.createdAt)
+                        put("updated_at", biz.createdAt)
                     }
                 )
             }
@@ -405,6 +407,7 @@ class MainViewModel(
                             put("description", existing.description)
                             put("active", false)
                             put("created_at", existing.createdAt)
+                            put("updated_at", System.currentTimeMillis())
                         }
                     )
                 }
@@ -446,6 +449,7 @@ class MainViewModel(
                             put("role", latest.role)
                             put("can_approve_agent_actions", latest.canApproveAgentActions)
                             put("added_at", latest.addedAt)
+                            put("updated_at", latest.addedAt)
                         }
                     )
                 }
@@ -483,6 +487,7 @@ class MainViewModel(
                         put("status", agent.status.name)
                         put("last_active_at", agent.lastActiveAt ?: JSONObject.NULL)
                         put("created_at", agent.createdAt)
+                        put("updated_at", agent.createdAt)
                     }
                 )
             }
@@ -516,6 +521,7 @@ class MainViewModel(
                             put("status", toggled.name)
                             put("last_active_at", existing.lastActiveAt ?: JSONObject.NULL)
                             put("created_at", existing.createdAt)
+                            put("updated_at", System.currentTimeMillis())
                         }
                     )
                 }
@@ -549,6 +555,7 @@ class MainViewModel(
                         put("priority", task.priority.name)
                         put("due_at", task.dueAt)
                         put("created_at", task.createdAt)
+                        put("updated_at", task.createdAt)
                     }
                 )
             }
@@ -585,6 +592,7 @@ class MainViewModel(
                             put("priority", task.priority.name)
                             put("due_at", task.dueAt)
                             put("created_at", task.createdAt)
+                            put("updated_at", System.currentTimeMillis())
                         }
                     )
                 }
@@ -608,16 +616,45 @@ class MainViewModel(
                             put("id", updated.id)
                             put("business_id", updated.businessId ?: JSONObject.NULL)
                             put("agent_id", updated.agentId)
+                            put("agent_name", updated.agentName)
+                            put("action_id", updated.actionId)
                             put("action_type", updated.actionType)
                             put("summary", updated.summary)
                             put("payload_json", updated.payloadJson)
                             put("payload_hash", updated.payloadHash)
-                            put("action_id", updated.actionId)
                             put("status", updated.status)
-                            put("resolved_at", updated.resolvedAt ?: JSONObject.NULL)
+                            put("expires_at", updated.expiresAt)
                             put("created_at", updated.createdAt)
+                            put("resolved_at", updated.resolvedAt ?: JSONObject.NULL)
+                            put("resolved_by", updated.resolvedBy ?: JSONObject.NULL)
+                            put("execution_outcome", updated.executionOutcome ?: JSONObject.NULL)
+                            put("updated_at", System.currentTimeMillis())
                         }
                     )
+                    if (approved) {
+                        val spawnedTask = database?.businessTaskDao()?.observeTasksForOwner(ownerId)
+                            ?.firstOrNull()
+                            ?.firstOrNull { it.notes.contains("actionId=${updated.actionId}") }
+                        if (spawnedTask != null) {
+                            enqueueMutation(
+                                ownerId = ownerId,
+                                table = "business_tasks",
+                                entityId = spawnedTask.id,
+                                payload = JSONObject().apply {
+                                    put("id", spawnedTask.id)
+                                    put("business_id", spawnedTask.businessId ?: JSONObject.NULL)
+                                    put("assigned_agent_id", spawnedTask.assignedAgentId ?: JSONObject.NULL)
+                                    put("title", spawnedTask.title)
+                                    put("notes", spawnedTask.notes)
+                                    put("status", spawnedTask.status)
+                                    put("priority", spawnedTask.priority)
+                                    put("due_at", spawnedTask.dueAt)
+                                    put("created_at", spawnedTask.createdAt)
+                                    put("updated_at", spawnedTask.createdAt)
+                                }
+                            )
+                        }
+                    }
                 }
             }
             _statusMessage.value = res.fold(
@@ -685,14 +722,15 @@ class MainViewModel(
                             put("id", rule.id)
                             put("business_id", rule.businessId ?: JSONObject.NULL)
                             put("name", rule.name)
-                            put("trigger_type", rule.trigger.name)
+                            put("trigger", rule.trigger.name)
                             put("condition_text", rule.conditionText)
-                            put("action_type", rule.action.name)
+                            put("action", rule.action.name)
                             put("require_approval", rule.requireApproval)
                             put("enabled", rule.enabled)
                             put("max_retries", rule.maxRetries)
                             put("last_run_at", rule.lastRunAt ?: JSONObject.NULL)
                             put("created_at", rule.createdAt)
+                            put("updated_at", rule.createdAt)
                         }
                     )
                 }
@@ -719,14 +757,15 @@ class MainViewModel(
                             put("id", existing.id)
                             put("business_id", existing.businessId ?: JSONObject.NULL)
                             put("name", existing.name)
-                            put("trigger_type", existing.trigger.name)
+                            put("trigger", existing.trigger.name)
                             put("condition_text", existing.conditionText)
-                            put("action_type", existing.action.name)
+                            put("action", existing.action.name)
                             put("require_approval", existing.requireApproval)
                             put("enabled", enabled)
                             put("max_retries", existing.maxRetries)
                             put("last_run_at", existing.lastRunAt ?: JSONObject.NULL)
                             put("created_at", existing.createdAt)
+                            put("updated_at", System.currentTimeMillis())
                         }
                     )
                 }
@@ -741,6 +780,112 @@ class MainViewModel(
             val res = repository.executeAutomationNow(rule)
             res.onSuccess { log ->
                 if (ownerId.isNotBlank()) {
+                    database?.automationDao()?.getRuleByIdForOwner(rule.id, ownerId)?.let { updatedRule ->
+                        enqueueMutation(
+                            ownerId = ownerId,
+                            table = "automation_rules",
+                            entityId = updatedRule.id,
+                            payload = JSONObject().apply {
+                                put("id", updatedRule.id)
+                                put("business_id", updatedRule.businessId ?: JSONObject.NULL)
+                                put("name", updatedRule.name)
+                                put("trigger", updatedRule.trigger)
+                                put("condition_text", updatedRule.conditionText)
+                                put("action", updatedRule.action)
+                                put("require_approval", updatedRule.requireApproval)
+                                put("enabled", updatedRule.enabled)
+                                put("max_retries", updatedRule.maxRetries)
+                                put("last_run_at", updatedRule.lastRunAt ?: JSONObject.NULL)
+                                put("created_at", updatedRule.createdAt)
+                                put("updated_at", log.timestamp)
+                            }
+                        )
+                    }
+                    if (log.outcome == AutomationOutcome.QUEUED) {
+                        val queuedApproval = database?.approvalRequestDao()?.observeForOwner(ownerId)
+                            ?.firstOrNull()
+                            ?.firstOrNull {
+                                it.status == ApprovalStatus.PENDING.name &&
+                                    it.actionType == "AUTOMATION_${rule.action.name}" &&
+                                    it.createdAt >= (log.timestamp - 5_000L)
+                            }
+                        if (queuedApproval != null) {
+                            enqueueMutation(
+                                ownerId = ownerId,
+                                table = "approval_requests",
+                                entityId = queuedApproval.id,
+                                payload = JSONObject().apply {
+                                    put("id", queuedApproval.id)
+                                    put("business_id", queuedApproval.businessId ?: JSONObject.NULL)
+                                    put("agent_id", queuedApproval.agentId)
+                                    put("agent_name", queuedApproval.agentName)
+                                    put("action_id", queuedApproval.actionId)
+                                    put("action_type", queuedApproval.actionType)
+                                    put("summary", queuedApproval.summary)
+                                    put("payload_json", queuedApproval.payloadJson)
+                                    put("payload_hash", queuedApproval.payloadHash)
+                                    put("status", queuedApproval.status)
+                                    put("expires_at", queuedApproval.expiresAt)
+                                    put("created_at", queuedApproval.createdAt)
+                                    put("resolved_at", queuedApproval.resolvedAt ?: JSONObject.NULL)
+                                    put("resolved_by", queuedApproval.resolvedBy ?: JSONObject.NULL)
+                                    put("execution_outcome", queuedApproval.executionOutcome ?: JSONObject.NULL)
+                                    put("updated_at", queuedApproval.createdAt)
+                                }
+                            )
+                        }
+                    } else if (log.succeeded) {
+                        when (rule.action) {
+                            AutomationAction.CREATE_TASK -> {
+                                val spawnedTask = database?.businessTaskDao()?.observeTasksForOwner(ownerId)
+                                    ?.firstOrNull()
+                                    ?.firstOrNull { it.createdAt == log.timestamp && it.title == "Automated: ${rule.name}" }
+                                if (spawnedTask != null) {
+                                    enqueueMutation(
+                                        ownerId = ownerId,
+                                        table = "business_tasks",
+                                        entityId = spawnedTask.id,
+                                        payload = JSONObject().apply {
+                                            put("id", spawnedTask.id)
+                                            put("business_id", spawnedTask.businessId ?: JSONObject.NULL)
+                                            put("assigned_agent_id", spawnedTask.assignedAgentId ?: JSONObject.NULL)
+                                            put("title", spawnedTask.title)
+                                            put("notes", spawnedTask.notes)
+                                            put("status", spawnedTask.status)
+                                            put("priority", spawnedTask.priority)
+                                            put("due_at", spawnedTask.dueAt)
+                                            put("created_at", spawnedTask.createdAt)
+                                            put("updated_at", spawnedTask.createdAt)
+                                        }
+                                    )
+                                }
+                            }
+                            AutomationAction.NOTIFY_OWNER,
+                            AutomationAction.GENERATE_BRIEFING -> {
+                                val spawnedNotif = database?.notificationDao()?.observeForOwner(ownerId)
+                                    ?.firstOrNull()
+                                    ?.firstOrNull { it.createdAt == log.timestamp }
+                                if (spawnedNotif != null) {
+                                    enqueueMutation(
+                                        ownerId = ownerId,
+                                        table = "notifications",
+                                        entityId = spawnedNotif.id,
+                                        payload = JSONObject().apply {
+                                            put("id", spawnedNotif.id)
+                                            put("business_id", spawnedNotif.businessId ?: JSONObject.NULL)
+                                            put("title", spawnedNotif.title)
+                                            put("body", spawnedNotif.body)
+                                            put("severity", spawnedNotif.severity)
+                                            put("is_read", spawnedNotif.isRead)
+                                            put("created_at", spawnedNotif.createdAt)
+                                            put("updated_at", spawnedNotif.createdAt)
+                                        }
+                                    )
+                                }
+                            }
+                            AutomationAction.PREPARE_OUTREACH -> Unit
+                        }
+                    }
                     enqueueMutation(
                         ownerId = ownerId,
                         table = "automation_logs",
@@ -750,11 +895,12 @@ class MainViewModel(
                             put("rule_id", log.ruleId)
                             put("business_id", log.businessId ?: JSONObject.NULL)
                             put("rule_name", log.ruleName)
-                            put("status", log.outcome.name)
+                            put("outcome", log.outcome.name)
+                            put("attempt_count", log.attemptCount)
+                            put("succeeded", log.succeeded)
                             put("message", log.message)
-                            put("attempt_number", log.attemptCount)
                             put("idempotency_key", log.idempotencyKey)
-                            put("executed_at", log.timestamp)
+                            put("timestamp", log.timestamp)
                         }
                     )
                 }
@@ -772,18 +918,18 @@ class MainViewModel(
             val res = repository.saveChannelConfig(channel, account, connected)
             res.onSuccess {
                 if (ownerId.isNotBlank()) {
+                    val channelEntityId = "channel_${ownerId}_${channel.name}"
+                    val now = System.currentTimeMillis()
                     enqueueMutation(
                         ownerId = ownerId,
                         table = "channel_configs",
-                        entityId = "chan_${ownerId}_${channel.name}",
+                        entityId = channelEntityId,
                         payload = JSONObject().apply {
-                            put("channel", channel.name)
+                            put("id", channelEntityId)
+                            put("channel_name", channel.name)
                             put("configured_account", account.trim())
-                            put(
-                                "status",
-                                if (connected && account.isNotBlank()) IntegrationStatus.CONNECTED.name else IntegrationStatus.NOT_CONNECTED.name
-                            )
-                            put("updated_at", System.currentTimeMillis())
+                            put("connected", connected && account.isNotBlank())
+                            put("updated_at", now)
                         }
                     )
                 }
@@ -834,10 +980,11 @@ class MainViewModel(
                         put("id", existing.id)
                         put("business_id", existing.businessId ?: JSONObject.NULL)
                         put("title", existing.title)
-                        put("message", existing.body)
+                        put("body", existing.body)
                         put("severity", existing.severity.name)
                         put("is_read", true)
                         put("created_at", existing.createdAt)
+                        put("updated_at", System.currentTimeMillis())
                     }
                 )
             }
@@ -968,6 +1115,26 @@ class MainViewModel(
             }
 
             val cfg = store.getTelegramSecret()
+            val ownerId = uiState.value.session.ownerId
+            if (ownerId.isNotBlank() && cfg.allowedChatIds.isNotEmpty()) {
+                val now = System.currentTimeMillis()
+                cfg.allowedChatIds.forEach { allowedChatId ->
+                    enqueueMutation(
+                        ownerId = ownerId,
+                        table = "authorized_telegram_chats",
+                        entityId = allowedChatId,
+                        payload = JSONObject().apply {
+                            put("chat_id", allowedChatId)
+                            put(
+                                "chat_label",
+                                if (allowedChatId == cfg.defaultChatId) "Primary Owner Chat" else "Authorized Chat"
+                            )
+                            put("enabled", true)
+                            put("created_at", now)
+                        }
+                    )
+                }
+            }
             if (cfg.useServerEdgeMode) {
                 val jwt = supabaseAuthClient?.getValidAccessToken()?.getOrElse { err ->
                     _statusMessage.value = err.message
@@ -1197,9 +1364,17 @@ class MainViewModel(
         val auth = supabaseAuthClient ?: return
         viewModelScope.launch {
             val res = auth.signIn(supabaseUrl, anonKey, email, password)
+            res.onSuccess {
+                val ownerId = uiState.value.session.ownerId
+                if (ownerId.isNotBlank()) {
+                    appContext?.let { ctx ->
+                        runCatching { SyncScheduler.schedulePeriodic(ctx, ownerId) }
+                    }
+                }
+                refreshCloudBackups()
+            }
             _statusMessage.value = res.fold(
                 onSuccess = {
-                    refreshCloudBackups()
                     localized("Signed in to Supabase Auth as ${it.email}.", "تم تسجيل الدخول إلى Supabase باسم ${it.email}.")
                 },
                 onFailure = { it.message ?: localized("Supabase sign-in failed.", "تعذر تسجيل الدخول في Supabase.") }
@@ -1211,6 +1386,14 @@ class MainViewModel(
         val auth = supabaseAuthClient ?: return
         viewModelScope.launch {
             val res = auth.signUp(supabaseUrl, anonKey, email, password)
+            res.onSuccess {
+                val ownerId = uiState.value.session.ownerId
+                if (ownerId.isNotBlank()) {
+                    appContext?.let { ctx ->
+                        runCatching { SyncScheduler.schedulePeriodic(ctx, ownerId) }
+                    }
+                }
+            }
             _statusMessage.value = res.fold(
                 onSuccess = {
                     localized("Supabase account created for ${it.email}.", "تم إنشاء حساب Supabase للبريد ${it.email}.")
@@ -1235,6 +1418,7 @@ class MainViewModel(
         val auth = supabaseAuthClient ?: return
         viewModelScope.launch {
             auth.signOut()
+            appContext?.let { ctx -> runCatching { SyncScheduler.cancelPeriodic(ctx) } }
             _cloudBackups.value = emptyList()
             _statusMessage.value = localized("Signed out from Supabase Auth.", "تم تسجيل الخروج من Supabase.")
         }
@@ -1244,6 +1428,12 @@ class MainViewModel(
         val sync = cloudSyncCoordinator ?: return
         viewModelScope.launch {
             val res = sync.saveSyncConfig(url, anonKey, accessToken, enabled)
+            res.onSuccess { cfg ->
+                val ownerId = uiState.value.session.ownerId
+                if (cfg.isConfigured && ownerId.isNotBlank()) {
+                    scheduleBackgroundSync(ownerId)
+                }
+            }
             _statusMessage.value = res.fold(
                 onSuccess = { it.lastSyncNote },
                 onFailure = { it.message ?: localized("Invalid sync endpoint.", "رابط المزامنة غير صالح.") }

@@ -16,9 +16,9 @@ BizChefs One is an offline-first, single-owner personal and multi-business AI op
 - **Two-Level AI Orchestration with Native Function Calling:**
   - *Personal AI Operator* (Owner scope) & scoped *Business AI Employees* (`AgentRole`, granular `AgentPermission`, Owner approval gates).
   - `/supabase/functions/gemini-assistant/index.ts` uses free-tier `gemini-2.5-flash` native Gemini `tools`/`functionDeclarations` (`create_task`, `summarize_business`, `list_approvals`) + Postgres RPC quota enforcement (`consume_ai_daily_quota`). Never embeds `GEMINI_API_KEY` in the APK.
-- **Bidirectional Offline-First Sync + WorkManager:** `CloudSyncCoordinator` pushes topologically ordered parent-before-child mutations (auto-refreshing expired JWTs and retrying once on HTTP 401), pulls remote owner updates inside a Room transaction, preserves unpushed local edits & append-only ledger/audit rows, and runs automatically via `SyncWorker` (`WorkManager 2.12.0`).
+- **Bidirectional Offline-First Sync + WorkManager:** `CloudSyncCoordinator` pushes schema-aligned, topologically ordered parent-before-child mutations (auto-refreshing expired JWTs and retrying once on HTTP 401), pulls remote owner updates with offset pagination across all 11 synced tables inside a verified Room transaction, preserves unpushed local edits & append-only ledger/audit/automation-log rows, and runs automatically via `SyncWorker` (`WorkManager 2.12.0` one-time + 6h periodic sync).
 - **Portable Encrypted Backups (`.bco`) & Cloud Vault:** SAF `BCO_ENC1` archives (PBKDF2 210k + AES-256-GCM + GCM AAD) work independently of device Keystore keys, plus `CloudBackupStorageClient` uploads/downloads **only** client-encrypted `.bco` blobs to private owner-scoped `encrypted-backups/<uid>/` storage.
-- **Hardened Telegram Webhook & Dispatch:** Supports server-side `TELEGRAM_BOT_TOKEN` via `telegram-webhook` (constant-time `X-Telegram-Bot-Api-Secret-Token` validation, `authorized_telegram_chats` allowlist, duplicate update/message protection) + authenticated `telegram-dispatch`, alongside hardware-sealed direct Bot API mode with local chat allowlist filtering.
+- **Hardened Telegram Webhook & Dispatch:** Supports server-side `TELEGRAM_BOT_TOKEN` via `telegram-webhook` (constant-time `X-Telegram-Bot-Api-Secret-Token` validation against `TELEGRAM_OWNER_UID`, `authorized_telegram_chats` allowlist, duplicate update/message protection) + authenticated `telegram-dispatch`, alongside hardware-sealed direct Bot API mode with local chat allowlist filtering.
 
 ---
 
@@ -31,7 +31,7 @@ BizChefs One is an offline-first, single-owner personal and multi-business AI op
 | Supabase Auth, Bidirectional Sync & Worker | `SupabaseAuthClient.kt`, `CloudSyncCoordinator.kt`, `SyncWorker.kt` |
 | Portable Backup & Cloud `.bco` Storage | `EncryptedBackupManager.kt`, `CloudBackupStorageClient.kt`, `BackupScreen.kt` |
 | Gemini Edge AI & Telegram Clients | `EdgeAiBackend.kt`, `TelegramBotClient.kt`, `ChannelSecretStore.kt`, `UnifiedInboxStore.kt` |
-| Supabase SQL Migrations | `/supabase/migrations/001_bizchefs_one_schema.sql`, `/supabase/migrations/002_hardening_sync_and_telegram.sql` |
+| Supabase SQL Migrations | `/supabase/migrations/001`–`004` (`001_bizchefs_one_schema.sql` .. `004_quota_rpc_invoker_hardening.sql`) |
 | Supabase Edge Functions | `/supabase/functions/gemini-assistant/`, `/supabase/functions/telegram-webhook/`, `/supabase/functions/telegram-dispatch/` |
 | CI & Permanent Signed Release Workflows | `/.github/workflows/android-ci.yml`, `/.github/workflows/release-apk.yml` |
 | Mobile Deployment, Security & Walkthrough | `/docs/DEPLOYMENT_AND_SIGNING.md`, `/docs/SECURITY_ARCHITECTURE.md`, `/walkthrough.md` |

@@ -49,7 +49,7 @@ serve(async (req: Request) => {
 
   const updateId = update.update_id;
   const msg = update.message;
-  if (typeof updateId !== "number" || !msg || typeof msg.message_id !== "number") {
+  if (!Number.isSafeInteger(updateId) || !msg || !Number.isSafeInteger(msg.message_id)) {
     return jsonResponse(200, { ignored: true, reason: "Non-message update" });
   }
 
@@ -129,6 +129,9 @@ function timingSafeEqual(a: string, b: string): boolean {
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { "Content-Type": "application/json; charset=utf-8" },
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+    },
   });
 }

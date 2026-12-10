@@ -21,6 +21,8 @@ import com.example.domain.model.*
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.SupportScreen
+import com.example.data.sync.SupabaseAuthSession
 import com.example.ui.theme.BizChefsOneTheme
 import com.example.ui.theme.bizChefs
 import com.example.ui.viewmodel.DashboardUiState
@@ -327,5 +329,33 @@ class ThemeAndRedesignUiTest {
         composeTestRule.waitForIdle()
         assertTrue(expectedBanner.contains("تقييد"))
         composeTestRule.onNodeWithTag("auth_language_toggle").assertTextContains("English")
+    }
+
+    @Test
+    fun `support screen diagnostic reflects Supabase Auth link`() {
+        val linkedState = DashboardUiState(
+            session = OwnerSession(isConfigured = true, isUnlocked = true, ownerId = "owner_1", ownerName = "Tariq"),
+            supabaseSession = SupabaseAuthSession(
+                supabaseUrl = "https://osqzskfotjwxcqhvegkf.supabase.co",
+                supabaseAnonKey = "anon_key",
+                userId = "11111111-1111-1111-1111-111111111111",
+                email = "tariq@bizchefs.one",
+                accessToken = "jwt_active",
+                expiresAtEpochMs = System.currentTimeMillis() + 3_600_000L
+            )
+        )
+
+        composeTestRule.setContent {
+            BizChefsOneTheme(themeMode = ThemeMode.LIGHT) {
+                SupportScreen(
+                    state = linkedState,
+                    onOpenAssistant = {},
+                    onOpenSettings = {},
+                    onBack = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(context.getString(R.string.settings_cloud_connected)).assertIsDisplayed()
     }
 }

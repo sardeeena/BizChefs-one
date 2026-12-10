@@ -8,7 +8,7 @@ import java.util.UUID
 
 /**
  * Provider-agnostic AI Orchestration contract.
- * Designed so Firebase AI Logic (Gemini tool calling + multi-step execution) or any future LLM provider
+ * Designed so Supabase Edge AI (Gemini 2.5 Flash tool calling + multi-step execution) or any future LLM provider
  * can be swapped in behind this interface without changing ViewModels or Compose UI.
  */
 data class AiToolDefinition(
@@ -229,13 +229,13 @@ class PlaceholderAiRepository(
         }
 
         val answerText = if (isArabic) {
-            "[استجابة نموذج تجريبي — يتطلب Firebase AI Logic للاتصال بـ Gemini]\n\n" +
+            "[استجابة نموذج محلي — اربط دالة Supabase Edge AI للاتصال المباشر بـ Gemini 2.5 Flash]\n\n" +
                 "النطاق النشط: $scopeLabel\n" +
                 "• المهام المفتوحة الحالية: ${context.openTaskCount}\n" +
                 "• الموافقات المعلقة: ${context.pendingApprovalCount}\n\n" +
                 "يمكنك كتابة \"مهمة: مراجعة خطة الربع الأول\" لتجهيز إجراء فعلي وتنفيذه."
         } else {
-            "[Placeholder AI Response — Enable Firebase AI Logic for Live Gemini]\n\n" +
+            "[Local Operator Response — Connect Supabase Edge AI for Live Gemini 2.5 Flash]\n\n" +
                 "Active Scope: $scopeLabel\n" +
                 "• Open tasks in view: ${context.openTaskCount}\n" +
                 "• Pending approvals: ${context.pendingApprovalCount}\n" +
