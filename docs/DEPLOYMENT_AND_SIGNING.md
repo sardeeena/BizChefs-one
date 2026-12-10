@@ -37,20 +37,20 @@ On your Android phone (GitHub web/mobile -> **Repository -> Settings -> Secrets 
 ### Triggering a Signed Release from Android Phone
 1. Open the GitHub repository -> **Actions** -> **BizChefs One Signed Release APK**.
 2. Tap **Run workflow**.
-3. Enter a tag (e.g., `v1.0.2`) and leave **Attach APK to a private Draft GitHub Release** checked.
+3. Enter a tag (e.g., `v1.0.2`) and leave **Attach APK to a non-public Draft GitHub Release** checked.
 4. The workflow (`/.github/workflows/release-apk.yml`) enforces:
    - Fails fast if any of the 3 permanent signing secrets are missing.
    - Runs `./gradlew` equivalent (`gradle :app:testDebugUnitTest :app:lintDebug`).
    - Builds R8-minified APK + AAB (`:app:assembleRelease :app:bundleRelease`).
    - Verifies signing cert (`apksigner verify`), 16 KB alignment (`zipalign -c -P 16 -v 4`), SHA-256 checksums (`SHA256SUMS.txt`), and cert fingerprint (`release-metadata.json`).
-   - Uploads private 90-day artifacts and attaches APK/checksums to a **Draft Release** (`draft: true`, never public).
+   - Uploads repository-scoped 90-day workflow artifacts (access follows repository permissions) and attaches APK/checksums to a **Draft Release** (`draft: true`, not publicly published; visible to repository users with write access).
 
 ---
 
 ## 3. GitHub Mobile Pull Request & Merge Workflow
 
 - Feature branches -> Pull Request -> `android-ci.yml` verifies Room v4 schema contract, unit tests, and Android Lint.
-- Use GitHub Mobile or web browser to review diffs, verify green CI checks, squash & merge, and run `release-apk.yml` for private APK installation.
+- Use GitHub Mobile or web browser to review diffs, verify green CI checks, squash & merge, and run `release-apk.yml` to create a non-public, repository-access-controlled APK artifact for installation.
 
 ---
 
