@@ -6,7 +6,7 @@ on:
       release_tag:
         description: 'Release version tag (e.g. v1.0.1)'
         required: true
-        default: 'v1.0.1'
+        default: 'v1.0.0'
       create_draft_release:
         description: 'Attach APK to a non-public Draft GitHub Release (visible to repository users with write access)'
         type: boolean
